@@ -221,7 +221,7 @@ vec2 wViewCoordinates(vec4 position, vec4 resolutionAndCone, inout vec2 screen) 
 // walker) that passes through one comes out of its partner, turned.
 // EscherMath in EscherWorld.swift mirrors everything here.
 //
-// v[0]: zoom
+// v[0]: zoom, realm the eye is in
 // v[1], v[2], v[3]: the camera's right, up and forward
 // v[4]: the camera's position
 
@@ -347,14 +347,22 @@ EscherHit escherPiece(vec3 q, int m) {
     hit.distance = d;
     hit.kind = 1.0;
 
-    // A handrail along the open edge, for each of the two faces, tied to the
-    // ribbon by a post at each end of the flight.
+    // Both faces share the uprights. Only the nearest one can reach the
+    // ribbon's exposed edge, even where the handrails slope.
     float low = -0.25 * ES_H;
+    // At the outer edge a post would run straight through the centre
+    // of a door on the perpendicular staircase. Set the rail inboard.
+    float railX = ES_L - 0.085;
     float rail = min(
-        esCapsule(q, vec3(ES_L, low + 0.72, -inner), vec3(ES_L, 0.72, inner), 0.04),
-        esCapsule(q, vec3(ES_L, low - ES_T - 0.72, -inner), vec3(ES_L, -ES_T - 0.72, inner), 0.04));
-    rail = min(rail, esCapsule(q, vec3(ES_L, 0.72, inner), vec3(ES_L, -ES_T - 0.72, inner), 0.03));
-    rail = min(rail, esCapsule(q, vec3(ES_L, low + 0.72, -inner), vec3(ES_L, low - ES_T - 0.72, -inner), 0.03));
+        esCapsule(q, vec3(railX, low + 0.72, -inner), vec3(railX, 0.72, inner), 0.04),
+        esCapsule(q, vec3(railX, low - ES_T - 0.72, -inner), vec3(railX, -ES_T - 0.72, inner), 0.04));
+    float post = clamp(round(q.z / 0.8), -2.0, 2.0);
+    vec2 upright = vec2(q.x - railX, q.z - post * 0.8);
+    float rise = abs(q.y - (low * 0.5 + 0.4 * post - 0.5 * ES_T));
+    float radius = abs(post) == 2.0 ? 0.034 : 0.018;
+    float shaft = length(upright);
+    rail = min(rail, max(shaft - radius, rise - 0.77));
+    rail = min(rail, max(shaft - radius - 0.014, abs(rise - 0.70) - 0.035));
     if (rail < hit.distance) {
         hit.distance = rail;
         hit.kind = 2.0;
@@ -390,8 +398,10 @@ EscherHit escherScene(vec3 p) {
         // holds it is all a ray needs.
         float tube = esBox2(q.xz, vec2(ES_L + 0.2));
         if (tube > 0.5) {
-            if (tube - 0.3 < best.distance) {
-                best.distance = tube - 0.3;
+            // This lower bound must stay beyond the largest (0.49) contact
+            // shadow sample, or the invisible tube casts a line on the wood.
+            if (tube < best.distance) {
+                best.distance = tube;
                 best.kind = 0.0;
             }
             continue;
@@ -481,91 +491,204 @@ float esFbm(vec3 x) {
     return 0.5 * esNoise(x) + 0.25 * esNoise(x * 2.03) + 0.125 * esNoise(x * 4.01);
 }
 
-// The look of one realm's material. Realms: 0 wood, 1 marble (the two faces
-// of the staircase about y), 2 brass, 3 slate (about z), 4 iron, 5 tile
-// (about x).
-vec3 escherMaterial(int realm, vec3 q, vec2 uv, bool trim, inout float gloss) {
-    if (realm == 0) {
-        float board = floor(uv.x * 2.5);
-        float grain = esFbm(vec3(uv.x * 2.0, uv.y * 22.0, board * 7.3) + q * 0.2);
-        vec3 color = mix(vec3(0.30, 0.15, 0.06), vec3(0.62, 0.38, 0.17), grain);
-        color *= 0.86 + 0.28 * esHash(vec3(board, 1.0, 2.0));
-        float seam = smoothstep(0.0, 0.03, abs(fract(uv.x * 2.5) - 0.5) - 0.47);
-        color *= 1.0 - 0.55 * seam;
-        gloss = 0.12;
-        return trim ? color * vec3(0.75, 0.62, 0.55) : color;
+// Distance to the nearest of a row of seams.
+float esSeam(float x, float spacing) {
+    return abs(x - spacing * round(x / spacing));
+}
+
+// A turned brass wheel cut through to a dark ground. Radius 1 includes
+// the tips of the teeth. The second ring catches light on its lower lip.
+vec3 esGear(vec2 p, float w, vec3 ground) {
+    float r = length(p);
+    if (r > 1.1 || w > 0.28) { return ground; }
+    float a = atan2(p.y, p.x + 0.00001);
+    float teeth = smoothstep(-0.2, 0.2, cos(a * 14.0));
+    float rim = max(0.66 - r, r - (0.87 + 0.12 * teeth));
+    float spokes = max(r - 0.71, r * abs(sin(3.0 * a)) - 0.16);
+    float d = min(min(rim, spokes), r - 0.26);
+    float gold = 0.48 + 0.24 * cos(a - 0.8) + 0.28 * sin(2.0 * a + 0.7);
+    float bevel = 1.0 - smoothstep(0.0, 0.055 + w, abs(d + 0.035));
+    vec3 brass = vec3(0.86, 0.42, 0.09) * (0.55 + gold + bevel);
+    if (r < 0.16) { brass *= 0.35 + 1.8 * smoothstep(-0.10, 0.10, p.y); }
+    vec3 base = mix(vec3(0.018, 0.027, 0.026), ground, smoothstep(1.0, 1.08, r));
+    vec3 wheel = mix(brass, base, smoothstep(-w, w, d));
+    return mix(wheel, ground, smoothstep(0.12, 0.28, w));
+}
+
+// Grain follows the full width of a tread. Warp the annual rings around
+// knots, then add finer fibres only where the pixel can resolve them.
+vec3 esOak(vec2 uv, float board, float px) {
+    float id = esHash(vec3(board, 7.9, 1.3));
+    vec2 st = uv + vec2(17.0 * id, 3.1 * id);
+    vec2 knot = (uv - vec2(1.72 + 1.35 * id, 0.17)) * vec2(5.5, 14.0);
+    float knotR = dot(knot, knot);
+    float swirl = exp(-0.68 * knotR) * (0.32 + 0.67 * id);
+    float bend = esNoise(vec3(st.x * 2.4, st.y * 5.0, board));
+    float v = st.y + 0.062 * bend + 0.11 * swirl + 0.013 * sin(st.x * 8.0);
+    float grain = esFbm(vec3(st.x * 2.7, v * 86.0, id * 14.0));
+    float ring = sin(265.0 * v + 3.4 * grain + 1.8 * sin(st.x * 4.0));
+    float pore = esNoise(vec3(st.x * 14.0, v * 460.0, board));
+    float fine = 1.0 - smoothstep(0.002, 0.012, px);
+    float figure = 0.14 + 0.78 * grain + 0.21 * bend - 0.58 * swirl;
+    figure += fine * (0.38 * (pore - 0.5) - 0.17 * smoothstep(0.43, 1.0, ring));
+    return mix(vec3(0.068, 0.019, 0.006), vec3(0.53, 0.215, 0.061), saturate(figure))
+        * (0.72 + 0.56 * id);
+}
+
+// Each material keeps its identity on the other staircases and on the
+// frame of a door leading to it, independent of how the scene is printed.
+vec3 escherMaterial(int style, vec3 q, vec2 uv, bool trim, bool tread, float px, inout float gloss) {
+    if (style == 0) {
+        float row = floor((q.z + 0.05) / ES_RUN);
+        vec2 wood = vec2(uv.x, uv.y - ES_RUN * floor((uv.y + 0.05) / ES_RUN));
+        vec3 oak = esOak(wood, row, px);
+        float seam = esSeam(uv.y + 0.05, ES_RUN);
+        float edge = abs(abs(q.x - ES_C) - 0.71);
+        float inlay = 1.0 - smoothstep(0.003, 0.005 + px, abs(edge - 0.012));
+        gloss = 0.17 + 0.36 * oak.r;
+        if (trim) { return oak * vec3(0.56, 0.42, 0.31); }
+        oak *= (0.38 + 0.62 * smoothstep(0.0, 0.008 + px, seam));
+        return mix(oak, vec3(0.048, 0.017, 0.007), inlay);
     }
-    if (realm == 1) {
-        float warp = esFbm(q * 1.3) * 5.0;
+    if (style == 1) {
+        float warp = 4.2 * esFbm(q * 1.7) + 0.6 * esNoise(q * 12.0);
         float vein = abs(sin(uv.x * 2.2 + uv.y * 1.4 + warp));
-        vec3 color = mix(vec3(0.26, 0.27, 0.33), vec3(0.78, 0.77, 0.74), smoothstep(0.0, 0.16, vein));
-        color *= 0.90 + 0.14 * esFbm(q * 6.0);
-        gloss = 0.45;
-        return trim ? color * vec3(1.0, 0.94, 0.84) : color;
+        vec3 marble = mix(vec3(0.19, 0.18, 0.16), vec3(0.81, 0.80, 0.72), smoothstep(0.0, 0.18, vein));
+        gloss = 0.34;
+        return marble * (0.72 + 0.39 * esFbm(q * 5.0));
     }
-    if (realm == 2) {
-        // Brass: warm metal with fine engraved lines.
-        float lines = smoothstep(0.42, 0.5, abs(fract(uv.y * 6.0) - 0.5));
-        vec3 color = vec3(0.72, 0.52, 0.16) * (0.82 + 0.3 * esFbm(q * 2.5));
-        color *= 1.0 - 0.45 * lines;
-        gloss = 0.7;
-        return trim ? color * vec3(1.1, 0.95, 0.7) : color;
+    if (style == 2) {
+        float age = esFbm(q * 5.0);
+        float height = tread ? ES_RUN : ES_RISE;
+        vec2 cell = vec2(abs(q.x - ES_C), (fract((uv.y + (tread ? 0.05 : 0.0)) / height) - 0.5) * height);
+        float edge = min(0.8 - cell.x, 0.5 * height - abs(cell.y));
+        float rim = 1.0 - smoothstep(0.002, 0.005 + px, abs(edge - 0.029));
+        vec3 brass = mix(vec3(0.48, 0.195, 0.034), vec3(0.035, 0.115, 0.094),
+                           smoothstep(0.48, 0.72, age + 0.12 * rim));
+        gloss = 0.88;
+        if (trim) { return brass * 1.35; }
+        brass *= (0.5 + age + rim * 1.24) * (0.14 + 0.86 * smoothstep(0.0, 0.02, edge));
+        if (tread) {
+            // Two inset wheels either side of a fluted, non-slip tread.
+            float groove = max(abs(cell.y) - 0.11, cell.x - 0.41);
+            float flute = smoothstep(0.003, 0.008 + px, esSeam(cell.y, 0.035));
+            brass *= 1.0 - 0.68 * (1.0 - flute) * (1.0 - smoothstep(-px, px, groove));
+            return esGear((cell - vec2(0.585, 0.0)) / 0.135, px / 0.135, brass);
+        }
+        float vent = length(vec2(esSeam(cell.x, 0.053), max(0.0, abs(cell.y) - 0.032)));
+        float screw = length(cell - vec2(0.695, 0.0));
+        if (cell.x < 0.61) { brass *= 0.11 + 0.89 * smoothstep(0.009, 0.014 + px, vent); }
+        if (screw < 0.037) { brass *= 0.37 + 1.6 * smoothstep(-0.012, 0.027, cell.y); }
+        return brass;
     }
-    if (realm == 3) {
-        // Slate: dark, layered blue-grey stone.
-        float layer = esFbm(vec3(uv.x * 1.5, uv.y * 14.0, 3.0) + q * 0.3);
-        vec3 color = mix(vec3(0.10, 0.13, 0.17), vec3(0.30, 0.35, 0.42), layer);
-        vec2 flag = fract(uv * 1.25) - 0.5;
-        color *= 1.0 - 0.5 * smoothstep(0.46, 0.49, max(abs(flag.x), abs(flag.y)));
-        gloss = 0.25;
-        return trim ? color * 1.35 : color;
+    if (style == 3) {
+        float layer = esFbm(vec3(uv.x * 2.0, uv.y * 23.0, 3.0) + q * 0.3);
+        float joint = min(esSeam(uv.x, 0.8), esSeam(uv.y, 0.4));
+        vec3 slate = vec3(0.10, 0.19, 0.27) * (0.46 + layer);
+        gloss = 0.11;
+        return slate * (trim ? 1.85 : 0.45 + 0.55 * smoothstep(0.0, 0.012 + px, joint));
     }
-    if (realm == 4) {
-        // Iron: dark plates, seams, rivets and chequer plate.
-        vec2 plate = fract(uv * 1.25) - 0.5;
-        float seam = smoothstep(0.46, 0.49, max(abs(plate.x), abs(plate.y)));
-        vec2 rivet = fract(uv * 5.0) - 0.5;
-        float edge = step(0.36, max(abs(plate.x), abs(plate.y)));
-        float studs = (1.0 - smoothstep(0.10, 0.16, length(rivet))) * edge;
-        vec3 color = vec3(0.13, 0.15, 0.18) * (0.8 + 0.4 * esFbm(q * 3.0));
-        color = mix(color, vec3(0.04, 0.045, 0.05), seam);
-        color = mix(color, vec3(0.34, 0.36, 0.40), studs);
-        vec2 g = fract(uv * 9.0) - 0.5;
-        color *= 0.85 + 0.4 * step(abs(g.x + g.y), 0.12);
-        gloss = 0.55;
-        return trim ? color + vec3(0.10, 0.05, 0.02) : color;
+    if (style == 4) {
+        vec2 plate = abs(fract(uv / vec2(0.8, 0.4)) - 0.5) * vec2(0.8, 0.4);
+        float gap = min(0.4 - plate.x, 0.2 - plate.y);
+        vec2 rivet = plate - vec2(0.35, 0.15);
+        vec3 iron = vec3(0.098, 0.135, 0.17) * (0.52 + esFbm(q * 9.0));
+        gloss = 0.58;
+        if (trim) { return iron * 1.8; }
+        // Pressed ribs and domed fasteners on the cast-iron plates.
+        float rib = abs(plate.y + 0.45 * plate.x - 0.137);
+        iron = mix(iron, vec3(0.53, 0.152, 0.026), 1.0 - smoothstep(0.003, 0.008 + px, abs(gap - 0.023)));
+        iron *= (0.27 + 0.73 * smoothstep(0.003, 0.014 + px, gap))
+            * (1.0 + 0.85 * smoothstep(0.0, 0.012, 0.019 - rib));
+        vec3 steel = vec3(0.25, 0.29, 0.31) * (1.1 + sin(rivet.y * 130.0));
+        return mix(steel, iron, smoothstep(0.019, 0.024 + px, length(rivet)));
     }
-    // Tile: an eight-pointed star pattern in blue, white and ochre.
+    // Tin-glazed tiles, with hand-painted stars and a narrow ochre keyline.
     vec2 cell = fract(uv * 2.5) - 0.5;
     vec2 a = abs(cell);
     float square = max(a.x, a.y);
     float diamond = (a.x + a.y) * 0.7071;
-    vec3 color = vec3(0.92, 0.90, 0.82);
-    color = mix(color, vec3(0.08, 0.26, 0.62), 1.0 - smoothstep(0.26, 0.28, min(square, diamond)));
-    color = mix(color, vec3(0.80, 0.56, 0.14), 1.0 - smoothstep(0.10, 0.12, max(square, diamond)));
-    color = mix(color, vec3(0.30, 0.28, 0.24), smoothstep(0.47, 0.49, square));
-    gloss = 0.35;
-    return trim ? mix(color, vec3(0.05, 0.40, 0.42), 0.35) : color;
+    float star = min(square, diamond);
+    vec3 tile = mix(vec3(0.018, 0.08, 0.32), vec3(0.81, 0.79, 0.65), smoothstep(0.30, 0.316, star));
+    tile = mix(tile, vec3(0.012, 0.37, 0.36), 1.0 - smoothstep(0.19, 0.21, star));
+    tile = mix(tile, vec3(0.84, 0.41, 0.055), 1.0 - smoothstep(0.008, 0.023, min(abs(star - 0.265), max(square, diamond) - 0.084)));
+    tile *= 0.78 + 0.46 * esNoise(q * 16.0);
+    gloss = 0.36;
+    return mix(tile, vec3(0.10, 0.085, 0.064), smoothstep(0.469, 0.496, square));
 }
 
-// The pillars are plain plaster carrying the markings that tell the two
-// floors apart: a band of discs on one turn, of diamonds on the other, in a
-// colour of its own for each staircase.
-vec3 escherPillar(int chart, vec3 q, vec2 uv, float turn) {
-    vec3 plaster = vec3(0.62, 0.60, 0.55) * (0.9 + 0.18 * esFbm(q * 1.7));
-    vec3 ink = chart == 0 ? vec3(0.55, 0.12, 0.08)
-               : (chart == 1 ? vec3(0.10, 0.32, 0.20) : vec3(0.10, 0.18, 0.48));
-    float inTurn = q.y - ES_H * floor(q.y / ES_H);
-    float band = abs(inTurn - 0.5 * ES_H);
-    vec2 cell = vec2(fract(uv.x * 1.25) - 0.5, (inTurn - 0.5 * ES_H) * 1.25);
-    float mark = turn > 0.5
-        ? smoothstep(0.32, 0.30, length(cell))
-        : smoothstep(0.34, 0.32, abs(cell.x) + abs(cell.y));
-    float lines = smoothstep(0.04, 0.02, abs(band - 0.55));
-    vec3 color = mix(plaster, ink, max(mark * step(band, 0.5), lines));
-    // A plain stripe marks the foot of each turn.
-    color = mix(color, ink * 0.6, smoothstep(0.10, 0.08, min(inTurn, ES_H - inTurn)));
-    return color;
+// Ashlar, bronze and glazed stone. Keep the original course of discs or
+// diamonds half-way up each turn, and the stripe at its foot.
+vec3 escherPillar(int chart, vec3 q, vec2 uv, float turn, float px, inout float gloss) {
+    float band = abs(esSeam(q.y, ES_H) - 0.5 * ES_H);
+    float row = floor(uv.y / 0.4);
+    float x = uv.x + 0.4 * fmod(abs(row), 2.0);
+    float block = esHash(vec3(floor(x / 0.8), row, 4.5));
+    float joint = min(esSeam(x, 0.8), esSeam(uv.y, 0.4));
+    float mottling = esFbm(q * 4.0) + 0.26 * esNoise(q * 67.0);
+    vec3 base = chart == 0 ? vec3(0.55, 0.46, 0.33) : vec3(0.35, 0.415, 0.44);
+    vec3 enamel = chart == 0 ? vec3(0.38, 0.042, 0.017)
+                  : (chart == 1 ? vec3(0.012, 0.159, 0.129) : vec3(0.024, 0.075, 0.32));
+    vec3 gold = vec3(0.62, 0.30, 0.073);
+    gloss = 0.06;
+    if (chart == 1) {
+        // Patinated iron with paired copper pipes and an inset gear train.
+        base = vec3(0.048, 0.087, 0.094);
+        gloss = 0.45;
+        float pipe = abs(esSeam(uv.x, 0.8) - 0.068);
+        float copper = 0.24 + 1.55 * exp(-2200.0 * pipe * pipe);
+        base = mix(base, gold * copper, 1.0 - smoothstep(0.033, 0.049 + px, pipe));
+        vec2 hub = vec2(esSeam(uv.x - 0.4, 0.8), esSeam(uv.y - 0.8, 1.6));
+        base = esGear(hub / 0.24, px / 0.24, base);
+    }
+    vec3 stone = base * (0.56 + 0.26 * block + 0.47 * mottling);
+    stone *= 0.46 + 0.54 * smoothstep(0.002, 0.012 + px, joint);
+    vec2 cell = vec2(esSeam(uv.x - 0.4, 0.8), band);
+    float mark = turn > 0.5 ? length(cell) : (cell.x + cell.y) * 0.87;
+    float rim = min(abs(mark - 0.257), abs(band - 0.495));
+    vec3 frieze = mix(enamel, base, smoothstep(0.212, 0.222 + px, mark));
+    frieze = mix(frieze, gold, 1.0 - smoothstep(0.009, 0.016 + px, rim));
+    vec3 color = mix(stone, frieze * (0.74 + 0.4 * mottling), 1.0 - smoothstep(0.52, 0.55, band));
+    float trim = min(abs(band - 0.56), 0.5 * ES_H - band);
+    return mix(color, enamel * 0.6, 1.0 - smoothstep(0.048, 0.054 + px, trim));
+}
+
+// Light from long windows on both sides of the space. The broad lobe
+// of a reflection survives at a distance, the narrow one glints at edges.
+vec3 esLight(vec3 base, float gloss, vec3 n, vec3 rd, vec3 key, float shadow, float ao) {
+    float incidence = abs(dot(n, key));
+    float facing = saturate(dot(n, -rd));
+    float fresnel = pow(1.0 - facing, 4.0);
+    vec3 bounce = mix(vec3(0.15, 0.128, 0.108), vec3(0.33, 0.42, 0.54), 0.5 + 0.5 * n.y);
+    vec3 light = vec3(1.0, 0.84, 0.63) * incidence * (0.13 + 1.42 * shadow);
+    vec3 r = reflect(rd, n);
+    float highlight = abs(dot(r, key));
+    float specular = (0.65 * pow(highlight, 15.0) + 3.8 * pow(highlight, 95.0)) * shadow;
+    float window = smoothstep(0.68, 0.87, abs(r.y)) + 0.66 * exp(-65.0 * (r.x + 0.5) * (r.x + 0.5));
+    float panes = 0.26 + 0.74 * smoothstep(0.009, 0.04, esSeam(r.z, 0.29));
+    window += 0.55 * panes * exp(-86.0 * (r.y - 0.46) * (r.y - 0.46));
+    vec3 reflected = vec3(1.0, 0.87, 0.67) * specular + vec3(0.54, 0.73, 1.0) * window * 0.36;
+    float metal = smoothstep(0.38, 0.65, gloss);
+    vec3 tint = mix(vec3(1.0), base * 2.2, metal);
+    vec3 color = base * (light + bounce * ao + 0.16 * facing) * (0.27 + 0.73 * ao);
+    return color + reflected * tint * (gloss + 0.42 * fresnel) * ao;
+}
+
+// Line weight follows the shadow. The two families of strokes are laid
+// on the paper, so they don't collapse into a moiré on distant steps.
+vec3 esPrint(float tone, vec2 paper, float edge, float facing, vec3 n) {
+    float tooth = esHash(vec3(floor(paper), 4.0));
+    float wobble = esNoise(vec3(paper * 0.054, 7.0));
+    float dark = 1.0 - smoothstep(0.16, 0.85, tone);
+    vec2 pen = paper + 0.75 * wobble + 0.23 * tooth;
+    float h = sin(dot(pen, abs(n.y) > 0.7 ? vec2(0.44, 1.65) : vec2(1.35, -0.63)));
+    float k = sin(dot(pen, vec2(0.89, 0.96)));
+    float hatch = smoothstep(0.46, 1.0, h) * smoothstep(0.10, 0.86, dark);
+    hatch += smoothstep(0.52, 1.0, k) * smoothstep(0.57, 1.0, dark);
+    float ink = 0.56 * dark + 0.44 * hatch + 0.075 * wobble;
+    ink = max(ink, 0.99 * max(edge, 1.0 - smoothstep(0.0, 0.085, facing)));
+    vec3 sheet = vec3(0.98, 0.92, 0.80) * (0.88 + 0.14 * tooth);
+    return mix(sheet, vec3(0.012, 0.011, 0.010), saturate(ink));
 }
 
 vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
@@ -585,6 +708,7 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
     vec3 p = ro;
     float lastStep = 0.0;
     int doors = 0;
+    int realm = int(u.v[0].y + 0.5);
 
     for (int stepIndex = 0; stepIndex < maxSteps; ++stepIndex) {
         p = ro + rd * travel;
@@ -604,6 +728,10 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
                     vec3 d = escherDirectionToLanding(dc, m);
                     float before = q.z - d.z * lastStep - ES_L;
                     float after = q.z - ES_L;
+                    // The camera already chose the landing at the threshold.
+                    // Rounding the first step back to the eye must not send
+                    // some of its rays back through the door a second time.
+                    if (stepIndex == 1 && abs(before) < 0.00001) { before = -0.00001; }
                     if (before * after >= 0.0) { continue; }
                     vec3 crossing = q - d * (after / d.z);
                     for (int side = 0; side < 2; ++side) {
@@ -614,6 +742,7 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
                         escherPartner(c, m, side, c2, m2, side2);
                         vec3 q2 = escherDoorCentre(side2) + escherDoorTurn(q - centre, m, side, side2);
                         vec3 d2 = escherDoorTurn(d, m, side, side2);
+                        realm = 2 * c2 + side2;
                         vec3 beyond = escherFromChart(escherFromLanding(q2, m2, turns), c2);
                         rd = escherDirectionFromChart(escherDirectionFromLanding(d2, m2), c2);
                         // travel goes on counting from the far side.
@@ -626,10 +755,6 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
                 }
             }
         }
-        if (through) {
-            lastStep = 0.0;
-        }
-
         hit = escherScene(p);
         float tolerance = max(0.0009 * travel, 0.0006);
         if (hit.distance < tolerance && hit.kind > 0.5) {
@@ -646,28 +771,39 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
         hitSomething = true;
     }
 
-    // The far distance is a soft dusk, a little lighter toward the middle.
-    vec3 fog = mix(vec3(0.035, 0.045, 0.075), vec3(0.10, 0.11, 0.15),
+    // Lines across a change of depth or face. Take derivatives outside
+    // the hit branch so neighbouring pixels participate even on silhouettes.
+    vec3 normal = vec3(0.0);
+    if (hitSomething) { normal = escherNormal(p, max(0.0012 * travel, 0.0008)); }
+    float scale = 2.3 / (zoom * min(u.resolutionAndCone.x, u.resolutionAndCone.y));
+    float px = max(0.0002, travel * scale);
+    float facing = saturate(dot(normal, -rd));
+    float edge = max(smoothstep(0.38, 1.26, length(fwidth(normal))),
+                     smoothstep(4.0, 14.0, fwidth(travel) * facing / px));
+    vec3 fog = mix(vec3(0.015, 0.028, 0.048), vec3(0.14, 0.19, 0.24),
                      saturate(1.0 - dot(screen, screen) * 0.5));
     vec3 color = fog;
+    float grid = 0.0;
+    float paperTone = 0.75;
     if (hitSomething) {
-        vec3 normal = escherNormal(p, max(0.0012 * travel, 0.0008));
         int chart = int(hit.chart + 0.5);
         vec3 qc = escherToChart(p, chart);
         vec3 nc = escherDirectionToChart(normal, chart);
         float gloss = 0.1;
         vec3 albedo;
+        vec2 surface;
+        float footprint = px / max(0.22, facing);
 
         if (hit.kind > 2.5 && hit.kind < 3.5) {
-            vec2 surface = abs(nc.x) > abs(nc.z) ? qc.zy : qc.xy;
-            albedo = escherPillar(chart, qc, surface, hit.turn);
+            surface = abs(nc.x) > abs(nc.z) ? qc.zy : qc.xy;
+            albedo = escherPillar(chart, qc, surface, hit.turn, footprint, gloss);
         } else {
             int door = int(hit.door + 0.5);
             float turns;
             vec3 q = escherToLanding(qc, door, turns);
             vec3 qn = escherDirectionToLanding(nc, door);
             vec3 an = abs(qn);
-            vec2 surface = an.y > max(an.x, an.z) ? q.xz : (an.x > an.z ? q.zy : q.xy);
+            surface = an.y > max(an.x, an.z) ? q.xz : (an.x > an.z ? q.zy : q.xy);
 
             int style;
             bool trim = hit.kind > 1.5;
@@ -676,59 +812,103 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
                 int c2, m2, side2;
                 escherPartner(chart, door, hit.kind > 4.5 ? 1 : 0, c2, m2, side2);
                 style = 2 * c2 + side2;
-            } else if (hit.kind > 1.5) {
-                // Rails belong to the face they stand over.
+            } else if (trim) {
                 float inner = ES_L - ES_W;
                 float ribbon = -0.25 * ES_H * (1.0 - saturate((q.z + inner) / (2.0 * inner)));
                 style = 2 * chart + (q.y < ribbon - 0.5 * ES_T ? 1 : 0);
             } else {
-                // The ribbon: its upper face is one realm, its underside another.
-                // A riser is seen from the front by one and from behind by
-                // the other.
                 bool under = abs(qn.y) > 0.3 ? qn.y < 0.0 : qn.z > 0.3;
                 style = 2 * chart + (under ? 1 : 0);
             }
-            albedo = escherMaterial(style, q + vec3(0.0, turns * 1.7, 0.0), surface, trim, gloss);
+            albedo = escherMaterial(style, q, surface, trim, an.y > 0.7, footprint, gloss);
+            if (!trim && an.y > 0.55) {
+                float lip = esSeam(q.z + (style % 2 == 0 ? 0.05 : -0.05), ES_RUN);
+                float side = abs(abs(q.x - ES_C) - 0.8);
+                float border = q.z < 1.66 ? min(lip, side) : side;
+                edge = max(edge, 1.0 - smoothstep(0.004, 0.012 + px, border));
+            }
+            if (hit.kind > 3.5 && an.z > 0.7) {
+                // Stepped architrave, with a fillet following the opening.
+                vec2 jamb = abs(q.xy - escherDoorCentre(hit.kind > 4.5 ? 1 : 0).xy);
+                float d = max(jamb.x, jamb.y) - 0.70;
+                float bead = min(abs(d - 0.036), abs(d - 0.184));
+                edge = max(edge, 1.0 - smoothstep(0.002, 0.007 + px, min(abs(d), abs(d - 0.22))));
+                albedo *= 0.83 + 0.28 * cos(90.0 * d) + 0.44 * sin(155.0 * d);
+                if (bead < 0.012) { albedo = vec3(0.73, 0.38, 0.094); gloss = 0.84; }
+                if (style == 2) {
+                    vec2 cog = vec2(esSeam(min(jamb.x, jamb.y), 0.2), d - 0.11);
+                    albedo = esGear(cog / 0.074, footprint / 0.074, albedo);
+                }
+            } else if (hit.kind == 2.0) {
+                edge = max(edge, 1.0 - smoothstep(0.1, 0.28 + min(0.36, px * 14.0), facing));
+                float joint = abs(q.y + 0.85 - 0.4 * round(q.z / 0.8));
+                if (esSeam(q.z, 0.8) < 0.055 && joint > 0.65) {
+                    albedo = vec3(0.59, 0.28, 0.051);
+                    gloss = 0.84;
+                }
+            }
         }
 
-        // No direction is up for everyone, so the light favours none: every
-        // face is lit by how squarely it meets the light, from either side.
-        vec3 lightDirection = normalize(vec3(0.45, 0.70, 0.55));
-        float facing = dot(normal, lightDirection);
-        float diffuse = 0.55 * abs(facing) + 0.45 * saturate(facing);
-        float fill = saturate(dot(normal, -rd));
+        vec3 lightDirection = normalize(vec3(0.48, 0.79, 0.37));
         float occlusion = 1.0;
         for (int i = 1; i <= 3; ++i) {
-            float away = 0.12 * float(i);
-            occlusion -= max(away - escherScene(p + normal * away).distance, 0.0) * (0.9 / float(i));
+            float away = i == 1 ? 0.065 : (i == 2 ? 0.21 : 0.49);
+            float gap = escherScene(p + normal * away).distance;
+            occlusion -= 0.32 * saturate(1.0 - gap / away);
         }
-        occlusion = saturate(occlusion);
-        // A soft shadow from the light, toward whichever side of the
-        // surface faces it.
-        float shadow = 1.0;
+        // Light from opposite ends of the same diagonal for all six ups.
+        // Moving views omit the shadow rays. Use the average shade of
+        // the stairwell to avoid a jump in exposure when the walk stops.
+        float shadow = 0.43;
         if (u.camera.w > 1.5 && u.budget.y > 0.5) {
-            vec3 toward = lightDirection * (facing >= 0.0 ? 1.0 : -1.0);
+            shadow = 1.0;
+            vec3 toward = lightDirection * (dot(normal, lightDirection) >= 0.0 ? 1.0 : -1.0);
             float s = 0.04;
             int shadowSteps = int(u.budget.y);
             for (int i = 0; i < shadowSteps && s < 7.0; ++i) {
                 EscherHit occluder = escherScene(p + normal * 0.01 + toward * s);
                 float d = occluder.kind > 0.5 ? occluder.distance : max(occluder.distance, 0.3);
-                shadow = min(shadow, 10.0 * d / s);
+                shadow = min(shadow, 6.0 * d / s);
                 if (shadow < 0.02) { break; }
                 s += clamp(d, 0.03, 0.6);
             }
             shadow = smoothstep(0.0, 1.0, saturate(shadow));
         }
-        diffuse *= 0.25 + 0.75 * shadow;
-        vec3 halfVector = normalize(lightDirection - rd);
-        float specular = pow(saturate(dot(normal, halfVector)), 30.0) * gloss * shadow;
-        color = albedo * (0.20 + 0.75 * diffuse + 0.30 * fill) * (0.35 + 0.65 * occlusion)
-            + specular * (0.3 + 0.5 * diffuse);
-        color = mix(color, fog, 1.0 - exp(-travel * 0.06));
+        color = esLight(albedo, gloss, normal, rd, lightDirection, shadow, occlusion);
+        color = mix(fog, color, exp(-travel * 0.043));
+        if (realm == 1) {
+            float value = sqrt(dot(albedo, vec3(0.26, 0.62, 0.12)));
+            paperTone = 0.39 * value + 0.17 * abs(normal.y) + 0.09 * facing
+                      + 0.35 * occlusion + 0.21 * shadow - 0.14;
+        } else if (realm == 3) {
+            float d = min(esSeam(surface.x, 0.1), esSeam(surface.y, 0.1));
+            grid = (1.0 - smoothstep(0.0, footprint + 0.001, d)) * (1.0 - smoothstep(0.003, 0.023, footprint));
+        }
     }
 
-    float vignette = 1.0 - 0.22 * dot(screen, screen);
-    return vec4(wToneMap(color * vignette), 1.0);
+    // A portal carries the drawing technique with the ray, so the visitor
+    // can see a different style through the frame before walking into it.
+    float vignette = 1.0 - 0.19 * dot(screen, screen);
+    vec3 shade = wToneMap(color * vignette);
+    float tone = dot(shade, vec3(0.26, 0.62, 0.12));
+    if (realm == 1) {
+        // Keep the hatch spacing on the page stable as render quality
+        // changes, with enough pixels per stroke even on a small screen.
+        float shortSide = min(u.resolutionAndCone.x, u.resolutionAndCone.y);
+        vec2 paper = (inPosition.xy - 0.5 * u.resolutionAndCone.xy) * min(1.0, 560.0 / shortSide);
+        shade = esPrint(paperTone, paper, edge, hitSomething ? facing : 1.0, normal);
+    } else if (realm == 2) {
+        // Warm copper highlights against petrol-green shadows.
+        shade = wToneMap((color * vec3(1.32, 0.86, 0.49) + vec3(0.0, 0.022, 0.024)) * vignette);
+    } else if (realm == 3) {
+        float ink = saturate(0.72 * edge + 0.22 * grid + 0.33 * tone * tone);
+        shade = mix(vec3(0.006, 0.032, 0.093), vec3(0.53, 0.88, 0.98), ink);
+    } else if (realm == 4) {
+        shade = mix(shade, tone * vec3(0.74, 0.88, 1.03), 0.56) * (0.69 + 0.56 * tone);
+    } else if (realm == 5) {
+        shade = saturate(1.18 * shade + 0.36 * (shade - tone)) * (1.0 - 0.57 * edge);
+    }
+    return vec4(shade, 1.0);
 }
 
 uniform WorldUniforms U;

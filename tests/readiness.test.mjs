@@ -48,6 +48,27 @@ test('Escher distant positive and negative stair addresses take constant work', 
   }
 });
 
+test('All Escher doors carry the view at the threshold and finish without a camera jump', () => {
+  for (let realm = 0; realm < 6; realm++) {
+    const chart = Math.floor(realm / 2), side = realm % 2;
+    for (const stair of [0, 1, -1]) {
+      const state = copyState(escher.defaults);
+      state.values.splice(0, 4, chart, side, stair, 0.499);
+      state.yaw = (side ? -1 : 1) * Math.PI / 4;
+      assert.equal(escher.shaderValues(state)[1], realm);
+      state.values[3] = 0.5;
+      const target = stair === 0 ? realm ^ 1 : 2 * ((chart + stair + 3) % 3) + side;
+      assert.equal(escher.shaderValues(state)[1], target);
+      state.values[3] = 1;
+      const before = escher.shaderValues(state);
+      escher.step(state, null, 1, 0);
+      const after = escher.shaderValues(state);
+      assert.equal(after[1], target);
+      assert.ok(after.every((x, i) => Math.abs(x - before[i]) < 1e-6));
+    }
+  }
+});
+
 test('Mandelbulb scene keeps parameters, camera and explorer without changing them', () => {
   const model = new MandelbulbModel();
   model.parameters.power = 11.25;

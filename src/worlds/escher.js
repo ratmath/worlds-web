@@ -186,14 +186,30 @@ function localPose(state) {
 /** The camera in the space itself. */
 function camera(state) {
   const local = localPose(state);
-  const c = chartIndex(state);
+  let c = chartIndex(state);
+  let side = sideIndex(state);
+  // At the threshold the eye itself follows the same map as a ray. The
+  // walker's history still changes only when the whole passage is complete.
+  const target = state.values[DOOR] >= 0.5 && doorHere(state);
+  if (target) {
+    const rotate = v => doorTurn(v, local.landing, side, target.side);
+    const from = doorCentre(side);
+    const to = doorCentre(target.side);
+    local.position = rotate(local.position.map((x, i) => x - from[i])).map((x, i) => x + to[i]);
+    local.right = rotate(local.right);
+    local.up = rotate(local.up);
+    local.forward = rotate(local.forward);
+    local.landing += target.landingShift;
+    c = target.chart;
+    side = target.side;
+  }
   const place = v => chartDirection(turn(v, local.landing), c);
   return {
     position: chart(screw(local.position, local.landing), c),
     right: place(local.right),
     up: place(local.up),
     forward: place(local.forward),
-    landing: local.landing,
+    realm: 2 * c + side,
   };
 }
 
@@ -343,7 +359,7 @@ function through(state) {
 /** Keyframes that face the door of a landing, walk through it, and look round. */
 function passage(landingState, lookYaw, lookPitch) {
   const facing = copyState(landingState);
-  facing.yaw = Math.PI / 4;
+  facing.yaw = sideIndex(facing) === 0 ? Math.PI / 4 : -Math.PI / 4;
   facing.pitch = 0;
   const inDoor = copyState(facing);
   inDoor.values[DOOR] = 0.999;
@@ -666,7 +682,12 @@ export const world = {
       hanging overhead. The pillars carry a band of discs on one
       floor and diamonds on the next. Climb two floors and the
       discs are back: the space joins up with itself, in every
-      direction.`, [
+      direction.
+
+      Look through a door to see the other side’s style. Wood is
+      varnished, Marble is drawn in ink, Brass has clockwork inlays,
+      Slate is a blueprint, Iron is cast in relief and Tile is
+      painted ceramic.`, [
       readout('About y', () => 'wood above, marble below'),
       readout('About z', () => 'brass, slate'),
       readout('About x', () => 'iron, tile'),
@@ -698,10 +719,11 @@ export const world = {
   explorer,
   ride,
   shaderValues(state) {
-    // The zoom, then the camera's right, up, forward and position.
+    // The zoom and realm, then the camera's right, up, forward and position.
     const c = camera(state);
     const values = new Array(32).fill(0);
     values[0] = defaults.cameraDistance / state.cameraDistance;
+    values[1] = c.realm;
     for (let i = 0; i < 3; i += 1) {
       values[4 + i] = c.right[i];
       values[8 + i] = c.up[i];

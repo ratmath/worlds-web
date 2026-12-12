@@ -147,6 +147,13 @@ BabelStyle bStyle(uint seed) {
         * (2.6 + 1.4 * bUnit(seed, 14u));
     s.metal = bHSV(0.07 + 0.08 * bUnit(seed, 15u), 0.30 + 0.50 * bUnit(seed, 16u),
                    0.30 + 0.40 * bUnit(seed, 17u));
+    // Keep the room's palette, with the colour of the underlying limestone,
+    // bronze and fired clay showing through the stains and glazes.
+    s.stone = mix(s.stone, vec3(0.42, 0.382, 0.32), 0.53);
+    s.floorA = mix(s.floorA, vec3(0.39, 0.33, 0.25), 0.56);
+    s.floorB = mix(s.floorB, vec3(0.135, 0.114, 0.093), 0.62);
+    s.metal = mix(s.metal, vec3(0.52, 0.254, 0.067), 0.73);
+    s.lamp = mix(s.lamp, vec3(3.2, 2.51, 1.76), 0.54);
     return s;
 }
 
@@ -235,7 +242,28 @@ struct BabelSurface {
     vec3 glow;
 };
 
+// Long grain along u. Bend the growth rings with wide and fine variations
+// in the cut, and break the sheen with short, darker pores.
+vec3 bTimber(vec2 uv, BabelStyle s) {
+    float bend = bNoise(uv * vec2(2.2, 7.5));
+    vec2 cut = vec2(uv.x, uv.y + 0.042 * bend);
+    float fibres = bNoise(cut * vec2(3.2, 89.0));
+    float ring = sin(cut.y * 242.0 + 3.0 * fibres);
+    float grain = 0.34 + 0.65 * fibres + 0.46 * bend - 0.23 * smoothstep(0.43, 1.0, ring);
+    return mix(s.wood, vec3(0.245, 0.085, 0.025), 0.62) * grain;
+}
+
+// A narrow polished lip running along a moulding. A slightly softer line
+// in distant rooms avoids flashing sub-pixel highlights as the eye moves.
+float bLip(float d, float radius, float px) {
+    float width = max(px, radius);
+    return (1.0 - smoothstep(0.0, width, abs(d))) * (radius / width);
+}
+
 vec3 bFloor(vec2 p, BabelStyle s, uint seed) {
+    float cloud = bFbm(p * 3.7);
+    float vein = abs(sin(4.6 * p.x + 2.8 * p.y + 8.0 * cloud));
+    float polish = 0.65 + 0.58 * cloud + 0.13 * bNoise(p * 90.0) - 0.15 * (1.0 - smoothstep(0.0, 0.16, vein));
     if (s.floorKind == 0) {
         // Hexagonal tiles.
         vec2 q = p * 2.4;
@@ -248,8 +276,8 @@ vec3 bFloor(vec2 p, BabelStyle s, uint seed) {
         float edge = 0.5 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.8660254)));
         uint id = uint(int(floor(cell.x * 2.0 + 0.5)) * 73856093) ^ uint(int(floor(cell.y * 2.0 + 0.5)) * 19349663);
         vec3 c = mix(s.floorA, s.floorB, step(0.5, bUnit(id ^ seed, 1u)));
-        c *= 0.86 + 0.24 * bFbm(p * 3.0);
-        return c * mix(0.45, 1.0, smoothstep(0.02, 0.05, edge));
+        c *= polish * (0.80 + 0.32 * bUnit(id, 4u));
+        return c * mix(0.37, 1.0, smoothstep(0.003, 0.027, edge));
     }
     if (s.floorKind == 1) {
         // Planks.
@@ -257,25 +285,23 @@ vec3 bFloor(vec2 p, BabelStyle s, uint seed) {
         uint id = uint(int(row)) * 2654435761u ^ seed;
         float along = p.x / 1.3 + bUnit(id, 1u);
         uint plank = id ^ uint(int(floor(along))) * 40503u;
-        vec3 c = mix(s.wood * 1.5, s.wood * 2.4, bUnit(plank, 2u));
-        // Grain runs along the plank.
-        c *= 0.82 + 0.3 * bFbm(vec2(p.x * 1.5, p.y * 40.0) + vec2(bUnit(plank, 3u) * 50.0, 0.0));
-        float seam = min(fract(p.y / 0.17), fract(along) * 7.0);
-        return c * mix(0.5, 1.0, smoothstep(0.03, 0.08, seam));
+        vec3 c = bTimber(p + vec2(bUnit(plank, 3u) * 50.0, 0.0), s) * (0.89 + 0.67 * bUnit(plank, 2u));
+        vec2 inside = 0.5 - abs(fract(vec2(p.y / 0.17, along)) - 0.5);
+        return c * mix(0.26, 1.0, smoothstep(0.003, 0.031, min(inside.x, inside.y * 7.0)));
     }
     if (s.floorKind == 2) {
         vec2 cell = floor(p / 0.5);
         bool dark = mod(abs(cell.x + cell.y), 2.0) > 0.5;
         vec2 f = fract(p / 0.5);
         float seam = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
-        vec3 c = (dark ? s.floorB : s.floorA) * (0.86 + 0.24 * bFbm(p * 4.0));
-        return c * mix(0.7, 1.0, smoothstep(0.0, 0.03, seam));
+        vec3 c = (dark ? s.floorB : s.floorA) * polish;
+        return c * mix(0.46, 1.0, smoothstep(0.0, 0.018, seam));
     }
     vec2 cell = floor(p / 0.9);
     uint id = uint(int(cell.x) * 73856093) ^ uint(int(cell.y) * 19349663) ^ seed;
     vec2 f = fract(p / 0.9);
     float seam = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
-    return s.stone * (0.75 + 0.3 * bUnit(id, 1u)) * (0.85 + 0.25 * bFbm(p * 3.0))
+    return s.stone * (0.75 + 0.3 * bUnit(id, 1u)) * polish
         * mix(0.5, 1.0, smoothstep(0.006, 0.02, seam));
 }
 
@@ -286,9 +312,10 @@ vec3 bStone(vec2 p, BabelStyle s, uint seed) {
     uint id = uint(int(row) * 7919) ^ uint(int(floor(along)) * 104729) ^ seed;
     vec2 f = vec2(fract(along), fract(p.y / 0.42));
     float seam = min(min(f.x * 0.8, f.y * 0.42), min((1.0 - f.x) * 0.8, (1.0 - f.y) * 0.42));
-    float mottle = 0.82 + 0.3 * bFbm(p * 2.5 + vec2(bUnit(id, 4u) * 30.0, 0.0));
+    float mottle = 0.57 + 0.48 * bFbm(p * 3.5 + vec2(bUnit(id, 4u) * 30.0, 0.0))
+                 + 0.24 * bNoise(p * 43.0) + 0.12 * bNoise(p * 140.0);
     return s.stone * (0.82 + 0.22 * bUnit(id, 3u)) * mottle
-        * mix(0.55, 1.0, smoothstep(0.004, 0.022, seam));
+        * mix(0.38, 1.0, smoothstep(0.002, 0.014, seam));
 }
 
 // The tilt of a stone block's face near its edges, as (along, up): blocks
@@ -704,10 +731,25 @@ BabelSurface gPictures(
     result.normal = -outward;
     result.gloss = 0.05;
     result.glow = vec3(0.0);
-    // Pale plaster, tinted by the room's own stone.
-    result.albedo = mix(vec3(0.84, 0.83, 0.80), style.stone * 1.6, 0.30);
-    if (y < 0.14) {
-        result.albedo = vec3(0.92);
+    vec2 wall = vec2(u, y);
+    float px = max(0.0001, D.footprint);
+    float head = D.H - y;
+    vec3 plaster = mix(vec3(0.40, 0.38, 0.34), style.stone, 0.56);
+    float lime = 0.78 + 0.23 * bFbm(wall * 4.0) + 0.21 * bNoise(wall * 107.0);
+    result.albedo = plaster * lime;
+
+    // Oak dado and cornice stay below and above the usable picture area,
+    // even in the shortest, most densely hung rooms.
+    if (y < 0.44 || head < 0.16) {
+        float bevel = min(abs(y - 0.405), abs(head - 0.12));
+        vec2 panel = vec2(abs(fract(u * 1.25) - 0.5) * 0.8, abs(y - 0.23));
+        float inset = max(panel.x - 0.342, panel.y - 0.112);
+        float bead = bLip(inset, 0.017, px) + bLip(bevel, 0.022, px);
+        result.albedo = bTimber(inset < 0.0 ? wall.yx : wall, style) * (0.54 + 0.50 * bead);
+        result.albedo *= 0.55 + 0.45 * smoothstep(0.003, 0.024, abs(inset - 0.023));
+        result.albedo += style.metal * (bLip(bevel - 0.023, 0.008, px) + bLip(y - 0.07, 0.008, px));
+        result.normal = normalize(-outward + vec3(0.0, 0.77 * sin(91.0 * bevel) * bead, 0.0));
+        result.gloss = 0.36;
         return result;
     }
 
@@ -721,7 +763,6 @@ BabelSurface gPictures(
     float y1 = D.H - 0.35;
     float cellWidth = 2.0 * usable / float(D.vols);
     float cellHeight = (y1 - y0) / float(D.shelves);
-    if (abs(u) >= usable || y <= y0 || y >= y1) { return result; }
     int column = clamp(int((u + usable) / cellWidth), 0, D.vols - 1);
     int row = clamp(int((y1 - y) / cellHeight), 0, D.shelves - 1);
     uint h = bCombine(bCombine(bCombine(seed, uint(wallIndex)), uint(row)), uint(column));
@@ -732,17 +773,65 @@ BabelSurface gPictures(
                       y - (y1 - (float(row) + 0.5) * cellHeight));
     vec2 e = abs(q) - vec2(halfWidth, halfHeight);
     float frame = 0.05 + 0.04 * bUnit(h, 62u);
-    if (max(e.x, e.y) < 0.0) {
+    float d = max(e.x, e.y);
+
+    // A pool of warm light from a shaded picture lamp. The falloff fits
+    // the cell so adjacent rows meet without a bright seam.
+    vec2 light = vec2(q.x / cellWidth, (q.y - 0.31 * halfHeight) / cellHeight);
+    float spill = exp(-14.0 * light.x * light.x - 10.0 * light.y * light.y);
+    spill *= 1.0 - smoothstep(0.41, 0.5, max(abs(q.x) / cellWidth, abs(q.y) / cellHeight));
+    vec3 wash = vec3(1.0, 0.83, 0.61) * spill;
+    result.glow = result.albedo * wash * 1.25;
+    if (d < 0.0) {
         vec3 art = gArt(q / vec2(halfWidth, halfHeight), h, scheme, P, count);
-        result.albedo = art;
-        // A picture light over each frame.
-        result.glow = art * 0.45;
-    } else if (max(e.x, e.y) < frame) {
-        result.albedo = bUnit(h, 63u) > 0.5 ? vec3(0.62, 0.47, 0.18) : vec3(0.10, 0.09, 0.08);
-        result.gloss = 0.5;
-        result.normal = normalize(-outward + (e.x > e.y ? along * sign(q.x) : vec3(0.0, sign(q.y), 0.0)) * 0.6);
-    } else if (e.x < frame && e.y > 0.0 && e.y < frame + 0.07 && q.y < 0.0) {
-        result.albedo *= 0.82; // the shadow under a frame
+        float contact = 0.53 + 0.47 * smoothstep(0.0, 0.021, -d);
+        float canvas = 1.0 + 0.055 * (bNoise(q * 360.0) - 0.5) * (1.0 - smoothstep(0.001, 0.005, px));
+        result.albedo = art * contact * canvas * 0.63;
+        result.glow = art * contact * (0.23 + 0.28 * wash);
+        result.gloss = 0.014;
+    } else if (d < frame) {
+        // Linen mount, a gilt sight edge, hollow and rounded outer bead.
+        // Choose the nearest side independently at each mitred corner.
+        float t = d / frame;
+        vec2 cut = e.x > e.y ? wall.yx : wall;
+        bool gilt = bUnit(h, 63u) > 0.5;
+        vec3 gold = style.metal * (0.86 + 0.26 * bNoise(cut * 120.0));
+        vec3 wood = bTimber(cut, style) * 0.25;
+        vec3 moulding = gilt ? gold : wood;
+        float slope = t < 0.37 ? -0.95 : (t < 0.65 ? 1.15 - 4.4 * (t - 0.37) : (t - 0.78) * 6.4);
+        vec3 axis = e.x > e.y ? along * sign(q.x) : vec3(0.0, sign(q.y), 0.0);
+        float bead = bLip(d - 0.76 * frame, 0.11 * frame, px);
+        float inner = bLip(d - 0.32 * frame, 0.083 * frame, px);
+        result.normal = normalize(-outward + axis * slope);
+        result.albedo = moulding * (0.34 + 0.63 * smoothstep(0.41, 0.79, t)) + gold * (bead + inner);
+        result.glow = gold * (0.07 + 0.45 * bead + 0.16 * inner) * (0.7 + wash);
+        result.gloss = gilt ? 0.82 : 0.37;
+        if (t < 0.24) {
+            result.normal = -outward;
+            result.albedo = vec3(0.70, 0.64, 0.51);
+            result.glow = 0.19 * wash;
+            result.gloss = 0.015;
+        }
+    } else {
+        // Ambient contact shadow plus a softer shadow cast down the wall.
+        float gap = length(max(e - frame, 0.0));
+        float offsetGap = max(e.x - frame, abs(q.y + 0.047) - halfHeight - frame);
+        float shade = (0.34 + 0.66 * smoothstep(0.0, 0.062, gap))
+                    * (0.43 + 0.57 * smoothstep(-0.02, 0.06, offsetGap));
+        result.albedo *= shade;
+        result.glow *= shade;
+        // Brass hood, narrow diffuser and a stem above the frame.
+        float stem = min(0.086, 0.5 * cellHeight - halfHeight - frame - 0.025);
+        float dy = q.y - halfHeight - frame - stem;
+        if (abs(q.x) < 0.49 * halfWidth && abs(dy) < 0.023) {
+            result.normal = normalize(-outward + vec3(0.0, dy * 66.0, 0.0));
+            result.albedo = style.metal * 0.48;
+            result.glow = vec3(1.0, 0.74, 0.35) * (dy < -0.009 ? 2.7 : 0.032);
+            result.gloss = 0.93;
+        } else if (abs(q.x) < 0.014 && dy < 0.0 && dy > -stem) {
+            result.albedo = style.metal * 0.48;
+            result.glow = vec3(0.0);
+        }
     }
     return result;
 }
@@ -752,18 +841,18 @@ vec3 bLit(
 ) {
     // Light that has bounced round the room: warmer from below, where the
     // floor throws it back, and kept out of corners.
-    float bounce = 0.8 + 0.4 * clamp(-s.normal.y, 0.0, 1.0) + 0.2 * clamp(s.normal.y, 0.0, 1.0);
-    vec3 color = s.albedo * vec3(0.070, 0.060, 0.065) * bounce * ao + s.glow;
-    float direct = 0.35 + 0.65 * ao;
+    vec3 bounce = mix(vec3(0.16, 0.116, 0.082), vec3(0.105, 0.125, 0.16), 0.5 + 0.5 * s.normal.y);
+    vec3 color = s.albedo * bounce * ao + s.glow;
+    float direct = 0.19 + 0.81 * ao;
     for (int i = 0; i < 2; ++i) {
         vec3 toLamp = (i == 0 ? lampA : lampB) - p;
         float d2 = dot(toLamp, toLamp);
-        vec3 l = toLamp / sqrt(d2);
-        float falloff = 1.0 / (1.0 + 0.30 * d2);
+        vec3 l = toLamp / sqrt(max(0.0001, d2));
+        float falloff = 1.0 / (1.0 + 0.39 * d2);
         float diffuse = clamp(dot(s.normal, l), 0.0, 1.0);
         vec3 h = normalize(l - rd);
-        float specular = pow(clamp(dot(s.normal, h), 0.0, 1.0), 36.0) * s.gloss;
-        color += lampColor * falloff * direct * (s.albedo * diffuse + 0.25 * specular);
+        float specular = pow(clamp(dot(s.normal, h), 0.0, 1.0), 20.0 + 74.0 * s.gloss) * s.gloss;
+        color += lampColor * falloff * direct * (s.albedo * diffuse + 0.94 * specular);
     }
     return color;
 }
@@ -774,12 +863,74 @@ vec3 bHalo(vec3 ro, vec3 rd, float reach, vec3 lamp, vec3 lampColor) {
     float t = clamp(dot(lamp - ro, rd), 0.0, reach);
     vec3 q = ro + rd * t - lamp;
     float d2 = dot(q, q);
-    return lampColor * (0.0035 / (d2 + 0.006));
+    return lampColor * (0.0018 / (d2 + 0.004));
 }
 
 float bOpenness(float d, float width) {
     float x = clamp(d / width, 0.0, 1.0);
     return x * (2.0 - x);
+}
+
+// Spacing divides the side of the shaft exactly, with a heavier post at
+// each corner. The same section is used for the polished floor's reflection.
+float bSpindle(float across, float halfSpan, float y) {
+    float pitch = halfSpan / max(1.0, round(halfSpan / 0.15));
+    float x = across - pitch * round(across / pitch);
+    float waist = abs(y - 0.46);
+    float radius = 0.010 + 0.006 * smoothstep(0.21, 0.31, waist);
+    if (abs(waist - 0.307) < 0.024) { radius = 0.027; }
+    if (halfSpan - abs(across) < 0.5 * pitch) { radius *= 1.8; }
+    return x / radius;
+}
+
+BabelSurface bBalustrade(vec3 n, vec3 axis, float across, float spindle, float y, BabelStyle s) {
+    BabelSurface rail;
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    float cap = (y - B_RAIL + 0.046) / 0.046;
+    bool wood = cap > -1.0;
+    float t = wood ? cap : (y < 0.06 ? (y - 0.03) / 0.03 : spindle);
+    vec3 tangent = wood || y < 0.06 ? up : axis;
+    rail.normal = normalize(n * sqrt(max(0.01, 1.0 - t * t)) + tangent * t);
+    bool gilt = wood ? cap < -0.65 : (y < 0.068 || abs(abs(y - 0.46) - 0.307) < 0.025);
+    rail.albedo = gilt ? s.metal : (wood ? bTimber(vec2(across, y), s) * 0.63 : vec3(0.038, 0.044, 0.048));
+    rail.gloss = wood ? 0.54 : 0.87;
+    float highlight = bLip(t - 0.62, 0.14, 0.0) + 0.44 * bLip(t + 0.56, 0.22, 0.0);
+    rail.glow = rail.albedo * (0.16 + 0.76 * highlight) + vec3(0.061, 0.044, 0.031) * highlight;
+    return rail;
+}
+
+// Intersection with the stem suspending a fluted opal globe.
+float bStem(vec3 ro, vec3 rd, vec3 lamp) {
+    vec2 offset = ro.xz - lamp.xz;
+    float a = dot(rd.xz, rd.xz);
+    float b = dot(rd.xz, offset);
+    float h = b * b - a * (dot(offset, offset) - 0.017 * 0.017);
+    if (h < 0.0 || a < 1e-7) { return -1.0; }
+    float t = (-b - sqrt(h)) / a;
+    return ro.y + t * rd.y > lamp.y ? t : -1.0;
+}
+
+vec3 bPendant(vec3 q, BabelStyle s) {
+    float angle = atan(q.z, q.x + 0.00001);
+    float flute = cos(18.0 * angle);
+    if (q.y > 0.118 || q.y < -0.152 || abs(q.y) < 0.008) {
+        float shine = 0.48 + 0.32 * cos(angle * 3.0) + 0.16 * flute;
+        return s.metal * (shine + 1.8 * bLip(q.y - 0.127, 0.01, 0.0));
+    }
+    return s.lamp * (1.02 + 0.29 * flute - 0.38 * sin(q.y * 12.0));
+}
+
+// Stepped timber architrave on both faces of each doorway.
+BabelSurface bCasing(vec2 uv, vec3 n, BabelStyle s, float doorH) {
+    BabelSurface frame;
+    float d = max(abs(uv.x) - B_DOOR_HALF, uv.y - doorH);
+    bool upright = abs(uv.x) - B_DOOR_HALF > uv.y - doorH;
+    float lip = bLip(d - 0.027, 0.012, 0.0) + bLip(d - 0.071, 0.011, 0.0);
+    frame.albedo = bTimber(upright ? uv.yx : uv, s) * (0.38 + 0.68 * lip);
+    frame.normal = n;
+    frame.gloss = 0.4;
+    frame.glow = s.metal * (0.095 * lip + 0.32 * bLip(d - 0.061, 0.005, 0.0));
+    return frame;
 }
 
 void main() {
@@ -872,7 +1023,9 @@ void main() {
             float best = 1e9;
             int kind = 0;
             int wall = 0;
-            vec3 railNormal = vec3(0.0);
+            float halfSpan = D.sa * tan(B_PI / float(D.n));
+            float railShadow = 0.0;
+            vec3 lamp = lampA;
             for (int i = 0; i < D.n; ++i) {
                 float a = wallTurn * float(i);
                 vec2 nn = vec2(cos(a), sin(a));
@@ -887,13 +1040,21 @@ void main() {
                     if (t > 1e-3 && t < best) {
                         vec3 q = ro + rd * t;
                         float across = dot(q.xz, vec2(-nn.y, nn.x));
-                        if (abs(across) <= D.sa * tan(B_PI / float(D.n)) && q.y >= 0.0 && q.y <= B_RAIL) {
-                            bool solid = q.y > B_RAIL - 0.07 || q.y < 0.05
-                                || fract(across / 0.13 + 0.5) < 0.2;
+                        if (abs(across) <= halfSpan && q.y >= 0.0 && q.y <= B_RAIL) {
+                            float spindle = bSpindle(across, halfSpan, q.y);
+                            bool solid = q.y > B_RAIL - 0.092 || q.y < 0.06 || abs(spindle) < 1.0;
                             if (solid) {
                                 best = t; kind = 4;
-                                railNormal = vec3(nn.x, 0.0, nn.y) * (denom > 0.0 ? -1.0 : 1.0);
+                                vec3 n = vec3(nn.x, 0.0, nn.y) * (denom > 0.0 ? -1.0 : 1.0);
+                                surface = bBalustrade(n, vec3(-nn.y, 0.0, nn.x), across, spindle, q.y, style);
                             }
+                        } else if (denom < 0.0 && abs(across) <= halfSpan && q.y < 0.0 && q.y > -1.04) {
+                            // Mirroring the balusters below y = 0 gives their
+                            // reflection without tracing another room.
+                            float blur = 1.4 - 4.0 * q.y;
+                            float bar = bLip(bSpindle(across, halfSpan, -q.y), blur, 0.0);
+                            float cap = bLip(q.y + 0.9, 0.14, 0.0);
+                            railShadow = (0.42 * bar + 0.25 * cap) * exp(q.y);
                         }
                     }
                 }
@@ -906,10 +1067,13 @@ void main() {
                 float t = (D.H - ro.y) / rd.y;
                 if (t < best) { best = t; kind = 3; }
             }
-            float tLamp = wSphereHit(ro, rd, lampA, 0.12);
-            if (tLamp > 1e-3 && tLamp < best) { best = tLamp; kind = 5; }
-            tLamp = wSphereHit(ro, rd, lampB, 0.12);
-            if (tLamp > 1e-3 && tLamp < best) { best = tLamp; kind = 5; }
+            for (int i = 0; i < 2; ++i) {
+                vec3 centre = i == 0 ? lampA : lampB;
+                float globe = wSphereHit(ro, rd, centre, 0.17);
+                float stem = bStem(ro, rd, centre);
+                float tLamp = globe > 1e-3 ? globe : stem;
+                if (tLamp > 1e-3 && tLamp < best) { best = tLamp; kind = 5; lamp = centre; }
+            }
 
             best = max(best, 0.0);
             p = ro + rd * best;
@@ -925,7 +1089,7 @@ void main() {
             }
 
             if (kind == 5) {
-                color += tint * style.lamp * 0.9 * exp(-0.045 * travelled);
+                color += tint * bPendant(p - lamp, style) * exp(-0.045 * travelled);
                 finished = true;
                 continue;
             }
@@ -934,34 +1098,61 @@ void main() {
                 if (bShaftInside(p.xz, D) > 0.0) {
                     // Through the shaft, if the ray clears the thickness of the floor.
                     float extra = B_SLAB / abs(rd.y);
-                    vec3 q = p + rd * extra;
-                    if (bShaftInside(q.xz, D) > 0.0) {
+                    // Intersect the inside faces of the polygonal opening.
+                    // This gives each face its own normal and continuous trim.
+                    float exitT = extra;
+                    vec2 sideN = vec2(0.0);
+                    for (int i = 0; i < D.n; ++i) {
+                        float a = wallTurn * float(i);
+                        vec2 dir = vec2(cos(a), sin(a));
+                        float speed = dot(rd.xz, dir);
+                        if (speed > 1e-6) {
+                            float t = (D.sa - dot(p.xz, dir)) / speed;
+                            if (t < exitT) { exitT = t; sideN = dir; }
+                        }
+                    }
+                    p += rd * exitT;
+                    travelled += exitT;
+                    if (exitT == extra) {
                         float turn = down ? wallTurn : -wallTurn;
-                        vec2 xz = bRot(q.xz, turn);
+                        vec2 xz = bRot(p.xz, turn);
                         vec2 dxz = bRot(rd.xz, turn);
                         ro = vec3(xz.x, down ? D.H : 0.0, xz.y);
                         rd = vec3(dxz.x, rd.y, dxz.y);
                         off.z += down ? -1 : 1;
-                        travelled += extra;
                         continue;
                     }
-                    surface.albedo = style.stone * 0.8;
-                    surface.normal = normalize(vec3(-p.x, 0.0, -p.z));
+                    float depth = down ? -p.y : p.y - D.H;
+                    float along = dot(p.xz, vec2(-sideN.y, sideN.x));
+                    float lip = bLip(min(depth, B_SLAB - depth) - 0.055, 0.012, pixelAngle * travelled);
+                    surface.albedo = mix(bTimber(vec2(along, depth), style) * 0.5, style.metal, lip);
+                    surface.glow = style.metal * (0.16 * lip);
+                    surface.normal = vec3(-sideN.x, 0.0, -sideN.y);
                 } else if (down) {
-                    surface.albedo = bFloor(p.xz, style, seed);
-                    surface.normal = vec3(0.0, 1.0, 0.0);
-                    surface.gloss = 0.25;
-                    ao = bOpenness(wallDistance, 0.7) * (0.6 + 0.4 * bOpenness(-bShaftInside(p.xz, D), 0.3));
+                    float shaft = -bShaftInside(p.xz, D);
+                    float border = min(wallDistance, shaft);
+                    float inlay = bLip(border - 0.145, 0.012, pixelAngle * travelled)
+                                + bLip(border - 0.183, 0.006, pixelAngle * travelled);
+                    surface.albedo = border < 0.12 ? style.stone * 0.31 : bFloor(p.xz, style, seed);
+                    surface.albedo = mix(surface.albedo, style.metal, inlay);
+                    vec2 grain = vec2(bNoise(p.xz * 21.0), bNoise(p.zx * 27.0)) - 0.5;
+                    surface.normal = normalize(vec3(0.044 * grain.x, 1.0, 0.044 * grain.y));
+                    surface.gloss = 0.56;
+                    ao = bOpenness(wallDistance, 0.56) * (0.34 + 0.66 * bOpenness(shaft, 0.38)) * (1.0 - railShadow);
+                    float sheen = pow(1.0 - abs(rd.y), 3.0) * (0.12 + 0.08 * grain.x);
+                    surface.glow = style.lamp * (sheen * ao + 0.068 * inlay);
                 } else {
-                    surface.albedo = style.stone * 1.15 * (0.9 + 0.2 * bFbm(p.xz * 2.0));
+                    float border = min(wallDistance, -bShaftInside(p.xz, D));
+                    float radius = min(length(p.xz - lampA.xz), length(p.xz - lampB.xz));
+                    float trim = min(abs(border - 0.24), abs(radius - 0.32));
+                    float lip = bLip(trim, 0.031, pixelAngle * travelled);
+                    surface.albedo = style.stone * (0.92 + 0.16 * bFbm(p.xz * 4.0) - 0.54 * lip);
+                    if (border < 0.15 || radius < 0.12) { surface.albedo = bTimber(p.xz, style) * 0.54; }
+                    surface.glow = style.metal * (0.20 * lip + 0.21 * bLip(border - 0.106, 0.012, pixelAngle * travelled));
                     surface.normal = vec3(0.0, -1.0, 0.0);
-                    ao = bOpenness(wallDistance, 0.8);
+                    ao = bOpenness(border, 0.54);
                 }
-            } else if (kind == 4) {
-                surface.albedo = style.metal;
-                surface.normal = railNormal;
-                surface.gloss = 0.8;
-            } else {
+            } else if (kind == 1) {
                 float a = wallTurn * float(wall);
                 vec2 nn = vec2(cos(a), sin(a));
                 vec2 tt = vec2(-nn.y, nn.x);
@@ -976,9 +1167,11 @@ void main() {
                         continue;
                     }
                     bool frame = abs(across) < B_DOOR_HALF + 0.09 && p.y < D.doorH + 0.09;
-                    surface.albedo = frame ? style.wood * 1.6 : bStone(vec2(across, p.y), style, seed);
                     surface.normal = vec3(-nn.x, 0.0, -nn.y);
-                    if (!frame) {
+                    if (frame) {
+                        surface = bCasing(vec2(across, p.y), surface.normal, style, D.doorH);
+                    } else {
+                        surface.albedo = bStone(vec2(across, p.y), style, seed);
                         vec2 tilt = bStoneTilt(vec2(across, p.y));
                         surface.normal = normalize(surface.normal + vec3(tt.x, 0.0, tt.y) * tilt.x
                                                    + vec3(0.0, tilt.y, 0.0));
@@ -1070,9 +1263,10 @@ void main() {
                     zone = 0;
                     continue;
                 }
-                surface.albedo = frame && bIsOpen(back, D.n, D.open)
-                    ? style.wood * 1.6 : bStone(vec2(p.z, p.y), style, seed);
                 surface.normal = vec3(-1.0, 0.0, 0.0);
+                if (frame && bIsOpen(back, D.n, D.open)) {
+                    surface = bCasing(p.zy, surface.normal, style, D.doorH);
+                } else { surface.albedo = bStone(p.zy, style, seed); }
             } else if (kind == 2) {
                 if (doorway) {
                     float a = wallTurn * float(wallV);
@@ -1083,8 +1277,9 @@ void main() {
                     zone = 0;
                     continue;
                 }
-                surface.albedo = frame ? style.wood * 1.6 : bStone(vec2(p.z, p.y), style, seed);
                 surface.normal = vec3(1.0, 0.0, 0.0);
+                if (frame) { surface = bCasing(p.zy, surface.normal, style, D.doorH); }
+                else { surface.albedo = bStone(p.zy, style, seed); }
             } else if ((kind == 3 && side < 0.0) || (kind == 4 && side > 0.0)) {
                 surface.normal = vec3(0.0, 0.0, side);
                 bool glass = abs(p.x) < 0.40 && p.y > 0.45 && p.y < 1.95;
@@ -1102,8 +1297,10 @@ void main() {
                     surface.gloss = 0.8;
                 } else if (closet < 0.24 && p.y < 1.92) {
                     // The doors of the two closets.
-                    bool panel = closet < 0.17 && fract(p.y / 0.96) > 0.12 && fract(p.y / 0.96) < 0.88;
-                    surface.albedo = style.wood * (panel ? 0.75 : 1.05);
+                    float d = max(closet - 0.17, abs(fract(p.y / 0.96) - 0.5) - 0.38);
+                    float lip = bLip(d - 0.018, 0.014, pixelAngle * travelled);
+                    surface.albedo = bTimber(p.yx, style) * (d < 0.0 ? 0.61 : 0.91 + lip);
+                    surface.gloss = 0.33;
                 } else {
                     surface.albedo = bStone(vec2(p.x, p.y), style, seed);
                 }
@@ -1137,7 +1334,9 @@ void main() {
                 surface.normal = stairNormal;
                 surface.gloss = 0.8;
             } else {
-                surface.albedo = style.wood * 1.7;
+                vec2 q = p.xz - stair;
+                float rim = bLip(length(q) - B_STAIR_R + 0.026, 0.011, pixelAngle * travelled);
+                surface.albedo = mix(bTimber(q + p.y, style), style.metal, rim);
                 surface.normal = stairNormal;
                 surface.gloss = 0.2;
             }
