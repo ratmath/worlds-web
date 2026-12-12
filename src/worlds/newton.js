@@ -209,6 +209,7 @@ const tour = [
       white dots. Those are the three answers: 1, and two complex
       numbers a third of a turn round from it.`,
     tryIt: 'Tap anywhere to guess from there',
+    explore: 'The explorer works each hop out.',
     build(base) {
       return [
         keyframe(guessing(base, 1.9, 1.2), 2.0, 3.0),
@@ -224,9 +225,9 @@ const tour = [
       root it ends at. Brighter points got there sooner.
 
       You might expect three tidy wedges, each guess going to the
-      nearest root. Arthur Cayley expected that in 1879 and could not
-      prove it. He was right for two roots, where the border is a
-      straight line. For three it is this.`,
+      nearest root. Arthur Cayley asked in 1879 whether that is so.
+      For two roots he proved it: the border is a straight line.
+      For three he could not, and this picture is why.`,
     tryIt: 'Equation → Roots, n: try 2',
     build(base) {
       const state = copyState(base);
@@ -246,6 +247,7 @@ const tour = [
       anyone's guess, and so the beads along each border are filled
       with all three colours.`,
     tryIt: 'Tap close to a border, then a little to one side',
+    explore: 'Watch the slope column: a small slope means a wild hop.',
     build(base) {
       const state = looking(base, -0.3, 0, 1.3);
       return [
@@ -323,6 +325,7 @@ const tour = [
 
       The address of this page always holds the view on screen, so a
       copied link brings anyone to the very same spot.`,
+    explore: 'Choose r and follow the numbers.',
     build: base => [keyframe(base, 2.5)],
   },
 ];

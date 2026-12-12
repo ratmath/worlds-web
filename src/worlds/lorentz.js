@@ -69,6 +69,7 @@ const tour = [
       does the same. James Bradley saw it in 1727 in the stars,
       shifted by the Earth's own speed.`,
     tryIt: 'Speed → Speed, β',
+    explore: 'The explorer works out where light seen at any angle came from.',
     build: base => [keyframe(at(base, 0.5), 10.0)],
   },
   {
@@ -220,7 +221,7 @@ export const world = {
   id: 'lorentz',
   title: 'Near the speed of light',
   formula: 'cos θ = (cos θ′ − β) ⁄ (1 − β cos θ′)',
-  summary: 'Fly through a lattice of glowing beams at up to 99.9% of the speed of light and see what you would really see: the world crowds in ahead of you, turns blue and blazing in front and dull red behind, and seems turned rather than squashed.',
+  summary: 'Fly through a lattice of glowing beams at up to 99% of the speed of light and see what you would really see: the world crowds in ahead of you, turns blue and blazing in front and dull red behind, and seems turned rather than squashed.',
   fragment: FRAGMENT,
   defaults,
   cameraDistanceRange: [0.4, 2.5],

@@ -248,6 +248,7 @@ const tour = [
       The lines show the first thirty jumps. There is no telling
       where the next one will go. Each is decided by chance.`,
     tryIt: 'Picture → First jumps',
+    explore: 'The explorer lists each throw and works the jump out.',
     build(base) {
       const state = playing(base, 0, 1.5);
       state.values[TRAIL] = 1;

@@ -223,6 +223,7 @@ const tour = [
       view. These are the straight lines of the sphere: geodesics,
       the paths aircraft fly between cities.`,
     tryIt: 'The walk → Heading and Length',
+    explore: 'The explorer follows the walk step by step.',
     build: base => [keyframe(setup(base, 0, 0.5, 0.1, 0.6, 0, false, 0.94, -0.3), 1.5, 1.0), keyframe(setup(base, 0, 0.5, 0.1, 0.6, 6.3, false, 1.7, 0.15), 10.0)],
   },
   {
@@ -236,6 +237,7 @@ const tour = [
       the north pole. This is what positive curvature means: straight
       lines that start parallel close in on each other.`,
     tryIt: 'Parallel walkers → Second walker',
+    explore: 'The explorer lists the gap between the walkers as they go.',
     build: base => [keyframe(setup(base, 0, 0.5, 0.12, Math.PI / 2, 0, true, 0.82, -0.35), 2.0, 1.0), keyframe(setup(base, 0, 0.5, 0.12, Math.PI / 2, 1.6, true, 0.82, -0.75), 9.0)],
   },
   {

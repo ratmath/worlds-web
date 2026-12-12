@@ -10,23 +10,75 @@ export function sceneURL(hash) {
   return location.pathname + (query.size ? '?' + query : '') + hash;
 }
 
+/**
+ * How many pixels to draw. The picture is drawn at the screen's own
+ * resolution whenever the machine keeps up, and coarser only when it does
+ * not: while the picture moves, the time between frames steers the size, so
+ * a light world stays sharp and a heavy one stays smooth. At rest one
+ * frame is all that is needed, so it may take several times as long.
+ */
 export class RenderQuality {
   mode = 'auto';
-  scale = 1;
+  /** The share of the screen's resolution drawn while moving; null until first asked. */
+  scale = null;
+  /** The share last found to be too much. It eases back up, slowly. */
+  ceiling = 1;
   lastFrame = null;
+  lastChange = 0;
   frameTime = 16;
-  ratio(canvas, moving, now = performance.now()) {
+  /** Set when the browser itself draws only thirty frames a second. */
+  throttled = false;
+
+  /** Screen pixels to a CSS pixel, short of pictures too big to hold. */
+  native(canvas) {
+    const longest = Math.max(1, canvas.clientWidth, canvas.clientHeight);
+    return Math.min(globalThis.devicePixelRatio || 1, (this.mode === 'high' ? 8192 : 4096) / longest);
+  }
+
+  /**
+   * Drawn pixels to a CSS pixel. `supersample` lets a picture at rest be
+   * drawn finer than the screen, to be averaged down for smooth edges.
+   */
+  ratio(canvas, moving, now = performance.now(), supersample = 1) {
     if (document.hidden) { this.lastFrame = null; }
-    if (moving && this.lastFrame !== null && now > this.lastFrame) {
-      this.frameTime = this.frameTime * 0.8 + Math.min(now - this.lastFrame, 100) * 0.2;
-      if (this.frameTime > 36) { this.scale = Math.max(0.4, this.scale * 0.9); }
-      else if (this.frameTime < 20) { this.scale = Math.min(1, this.scale * 1.03); }
+    const longest = Math.max(1, canvas.clientWidth, canvas.clientHeight);
+    const native = this.native(canvas);
+    if (this.scale === null) {
+      // A first guess, before any frame has been timed.
+      const coarse = globalThis.matchMedia?.('(pointer: coarse)').matches;
+      this.scale = Math.min(1, (coarse ? 1000 : 1500) / (longest * native));
+    }
+    if (moving && this.mode === 'auto' && this.lastFrame !== null && now > this.lastFrame) {
+      const gap = Math.min(now - this.lastFrame, 100);
+      this.frameTime = this.frameTime * 0.8 + gap * 0.2;
+      const [slow, quick] = this.throttled ? [44, 37] : [23, 19];
+      if (now - this.lastChange > 120) {
+        if (this.frameTime > slow) {
+          this.scale = Math.max(0.3, this.scale * 0.88);
+          this.ceiling = this.scale;
+          this.frameTime = 18;
+          this.lastChange = now;
+          if (this.scale <= 0.3 && !this.throttled && this.frameTime > 29 && this.frameTime < 38) {
+            // Smaller pictures made no difference: the browser is holding
+            // the page to thirty frames a second, as in a low power mode.
+            this.throttled = true;
+            this.scale = this.ceiling = Math.min(1, 1200 / (longest * native));
+          }
+        } else if (this.frameTime < quick && gap < quick) {
+          this.ceiling = Math.min(1, this.ceiling * 1.003);
+          this.scale = Math.min(1, this.ceiling, this.scale * 1.06);
+          this.lastChange = now;
+        }
+      }
     }
     this.lastFrame = moving ? now : null;
-    const coarse = globalThis.matchMedia?.('(pointer: coarse)').matches;
-    const cap = this.mode === 'economy' ? 800 : this.mode === 'high' ? 2400 : coarse ? (moving ? 720 : 1280) : (moving ? 1200 : 2000);
-    return Math.min(globalThis.devicePixelRatio || 1, 1.5, cap / Math.max(1, canvas.clientWidth, canvas.clientHeight))
-      * (moving && this.mode === 'auto' ? this.scale : 1);
+    if (this.mode === 'economy') { return Math.min(native, 800 / longest); }
+    if (this.mode === 'high') { return native * (moving ? 1 : supersample); }
+    // Steps of about a twelfth, so the picture is not resized at every frame.
+    const stepped = 1.08 ** Math.round(Math.log(this.scale) / Math.log(1.08));
+    if (moving) { return native * Math.min(1, stepped); }
+    // At rest: up to three times the pixels that were managed while moving.
+    return native * Math.min(supersample, stepped * 1.75);
   }
 }
 

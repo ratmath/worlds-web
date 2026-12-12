@@ -210,6 +210,7 @@ const tour = [
       Michel Hénon, an astronomer, built this rule in 1976 to be the
       simplest thing that behaves like Lorenz's weather.`,
     tryIt: 'Tap to start somewhere else',
+    explore: 'The explorer works every hop out.',
     build(base) {
       const state = copyState(base);
       state.values[TRAIL] = 1;
@@ -448,7 +449,7 @@ export const world = {
   viewNote: `
     Drag to move the picture and pinch to zoom. Double-tap a spot to dive
     toward it. A single tap chooses where the point starts. The picture
-    is drawn two and a half times taller than it is, as Hénon drew it.`,
+    is drawn two and a half times taller than it is, so that the thin shape fills the view.`,
   tour,
   explorer,
   discreteValues: new Set([PICTURE, TRAIL]),

@@ -322,6 +322,7 @@ const tour = [
       the ball looks over twenty times smaller than it did at one.
       Distant things do not just get small; they vanish.`,
     tryIt: 'Walk → Move, with Home marker on',
+    explore: 'Place a ball and read how wide it looks at each distance, beside the flat-space figure.',
     build(base) {
       const start = copyState(base);
       start.yaw = 0.25;

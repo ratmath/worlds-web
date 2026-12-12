@@ -69,6 +69,7 @@ const tour = [
       ball that grows and shrinks. The hypersphere is not changing; we
       are seeing one slice of it after another.`,
     tryIt: 'Slice → Position',
+    explore: 'The explorer checks x² + y² + z² + w² against r² for any point.',
     build(base) {
       const start = copyState(base);
       start.values[SHAPE] = 0;
@@ -116,6 +117,7 @@ const tour = [
       turning shape looks like when the turn carries part of it out of
       our space and brings another part in.`,
     tryIt: 'Turn through 4D → x into w',
+    explore: 'Put a point on a corner and watch it leave your slice as the shape turns.',
     build(base) {
       const start = copyState(base);
       start.values[SHAPE] = 1;

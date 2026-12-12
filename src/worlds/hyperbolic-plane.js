@@ -236,6 +236,7 @@ const tour = [
       edge is infinitely far away: however long we walk, we are still
       at the centre, and the edge is no nearer.`,
     tryIt: 'Drag anywhere to walk',
+    explore: 'Put a point near the edge and read its true distance from you. Then walk toward it.',
     build(base) {
       const start = copyState(base);
       start.values[GLIDE_ANGLE] = 0.35;
@@ -257,6 +258,7 @@ const tour = [
       angles of the pentagons look squashed. No flat map of this plane
       gets everything right.`,
     tryIt: 'Map → Poincaré → Klein; Constructions → Line from you',
+    explore: 'The explorer works out the true length of that line.',
     build(base) {
       const poincare = copyState(base);
       poincare.values[CONSTRUCTION] = 1;
@@ -297,6 +299,7 @@ const tour = [
       with each extra unit. Count how many tiles each ring crosses.
       That is the extra room that let four pentagons share a corner.`,
     tryIt: 'Map → Distance rings',
+    explore: 'The explorer compares a circle here with a flat circle of the same radius.',
     build(base) {
       const p = copyState(base);
       p.values[RINGS] = 1;
@@ -315,6 +318,7 @@ const tour = [
       the red line. The two orange lines are the limits of the fan; they
       approach the red line forever and touch it only at infinity.`,
     tryIt: 'Constructions → Parallels',
+    explore: 'Move the point away from the red line and watch the fan of parallels open. The explorer computes its angle.',
     build(base) {
       const near = copyState(base);
       near.values[CONSTRUCTION] = 3;

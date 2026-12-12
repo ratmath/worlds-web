@@ -182,6 +182,7 @@ const tour = [
       This is the swing seen from above, drawn as it goes. Forget
       the colours for a moment and watch the line.`,
     tryIt: 'One swing → Time shown',
+    explore: 'The explorer lists the forces on the bob at each moment.',
     build: base => [
       keyframe(letGo(base, -1.9, 1.4, 0), 1.5, 1.0),
       keyframe(letGo(base, -1.9, 1.4), 16.0),

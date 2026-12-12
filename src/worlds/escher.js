@@ -404,6 +404,7 @@ const tour = [
       standing on the underside of the landing we just left. Down is
       now the other way.`,
     tryIt: 'Tap a door to walk through it',
+    explore: 'The explorer writes this door\'s turn as a matrix.',
     build: base => passage(at(base, 4), 0.6, -0.1),
   },
   {

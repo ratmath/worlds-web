@@ -256,6 +256,7 @@ const tour = [
       start, the population wobbles and then settles on one steady
       value. Nothing surprising yet.`,
     tryIt: 'Rule → Growth and Start; drag sideways to change r',
+    explore: 'The explorer works each year\'s arithmetic out.',
     build: base => [
       keyframe(showing(base, 2, 2.6, 0.1), 2.0, 3.0),
       keyframe(showing(base, 2, 2.6, 0.85), 4.0),
@@ -291,6 +292,7 @@ const tour = [
       square. The steady value is still there, in the middle of the
       square, but nothing ever reaches it.`,
     tryIt: 'Drag sideways across the cobweb',
+    explore: 'Read the slope at each step: below 1 pulls together, above 1 pushes apart.',
     build(base) {
       const state = showing(base, 1, 2.7);
       state.values[STEPS] = 90;
@@ -372,6 +374,7 @@ const tour = [
       millionth into one. A rule can be exact and its future still
       be unknowable, because no start is ever measured exactly.`,
     tryIt: 'Picture → Values in order → Twin and Gap',
+    explore: 'The explorer measures the average stretch per step, and how long a forecast lasts.',
     build(base) {
       const state = showing(base, 2, 3.9, 0.2);
       state.values[TWIN] = 1;

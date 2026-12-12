@@ -93,6 +93,7 @@ const tour = [
       Quaternions have four parts, a + bi + cj + dk. Run the same rule
       with them and the set has four dimensions. What you see is one
       solid slice of it.`,
+    explore: 'Follow one four-part number through the rule.',
     build(base) {
       const turned = copyState(base);
       turned.yaw = 1.7;
@@ -155,6 +156,7 @@ const tour = [
       In a square, those opposite pairs cancel, which is why the
       formula is short: the real part is a² − b² − c² − d², and each
       imaginary part is just doubled and multiplied by a.`,
+    explore: 'The explorer works out q² for every step of a path.',
     build(base) {
       const p = copyState(base);
       p.yaw = -0.5;
@@ -435,7 +437,8 @@ export const world = {
 
       With the j and k parts of c at zero and the cut at zero, the
       outline of the cut face is exactly the two-dimensional Julia
-      set of the complex number Real + i.`, [
+      set of the complex number made from the Real
+      and i parts of c.`, [
       slider('Depth, j', CUT, [-1.2, CUT_DISABLED], value => (value >= 1.6 ? 'Off' : two(value))),
     ]),
   ],

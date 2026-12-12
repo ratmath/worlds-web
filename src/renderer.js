@@ -95,7 +95,7 @@ export class Renderer {
   frame(now) {
     if (this.paused || !this.graphics.ready || document.hidden) { return; }
     const model = this.model;
-    const moving = model.isInteracting || model.isAnimating;
+    const moving = model.isInteracting || (model.isAnimating && !model.isHolding);
     if (!this.#dirty) {
       return;
     }

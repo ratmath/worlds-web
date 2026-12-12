@@ -257,3 +257,50 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 #graphics-status { position: fixed; z-index: 20; inset: auto 16px 16px; max-width: 540px; margin: auto; padding: 16px; border-radius: 14px; background: #111827; color: white; box-shadow: 0 8px 32px #0008; }
 #graphics-status p { margin: 0 0 12px; }
 #graphics-status button, #graphics-status a { margin-right: 12px; }
+
+/* The tour's slider: the whole tour along one track, bright where the
+   picture moves and dim where it waits. */
+:root { --timeline-move: #6ea8ff; --timeline-wait: rgba(255, 255, 255, 0.22); }
+.timeline { display: grid; }
+.timeline input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 26px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+.timeline input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--track, var(--timeline-wait)); }
+.timeline input[type="range"]::-moz-range-track { height: 8px; border-radius: 4px; background: var(--track, var(--timeline-wait)); }
+.timeline input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 8px;
+  height: 22px;
+  margin-top: -7px;
+  border-radius: 4px;
+  background: white;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+.timeline input[type="range"]::-moz-range-thumb { width: 8px; height: 22px; border: 0; border-radius: 4px; background: white; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
+button.hint { background: var(--accent-soft); white-space: normal; }
+#tourExtras { display: grid; gap: 6px; justify-items: start; }
+#tourExtras:empty { display: none; }
+#tourExtras .caption { margin: 0; }
+.pointed { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+
+/* A list that scrolls fades at its lower edge, to show there is more. */
+.sights, #welcomeCard .sights { padding-bottom: 16px; -webkit-mask-image: linear-gradient(#000 calc(100% - 20px), transparent); mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
+
+/* A phone on its side: the card takes a column on the left, the picture the rest. */
+body.beside #tourCard { top: calc(8px + env(safe-area-inset-top)); bottom: calc(8px + env(safe-area-inset-bottom)); left: calc(8px + env(safe-area-inset-left)); width: 330px; max-height: none; padding: 12px; gap: 8px; }
+body.beside #tourCard .body, body.beside #tourCard.welcome .body { max-height: none; flex: 1 1 auto; min-height: 2.6em; }
+body.beside #view, body.beside #labels { left: calc(346px + env(safe-area-inset-left)); width: calc(100% - 346px - env(safe-area-inset-left)); }
+
+/* With the controls open on a narrow screen there is no room for the
+   buttons along the bottom or the tour's words as well. */
+@media (max-width: 700px) {
+  body.controls-open #modeButtons { display: none; }
+  body.controls-open #tourCard .body, body.controls-open #tourExtras { display: none; }
+  #modeButtons { gap: 6px; padding: 0 8px; flex-wrap: wrap; }
+  button.pill { padding: 9px 13px; font-size: 0.92rem; }
+}

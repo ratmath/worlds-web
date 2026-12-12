@@ -173,6 +173,7 @@ const tour = [
       coloured ribbons are the lines themselves, each running
       through the chain of tiles it made.`,
     tryIt: 'The pentagrid → Show the ribbons',
+    explore: 'The explorer names the two lines that cross at any tile.',
     build(base) {
       const state = looking(base, 1, 1, 9);
       state.values[RIBBONS] = 1;
@@ -192,6 +193,7 @@ const tour = [
       1, 2, 3 or 4: the slice passes through just four layers. The
       dots show which.`,
     tryIt: 'Five dimensions → Show the corners; Colour → Five coordinates',
+    explore: 'The explorer lists the five numbers of each corner.',
     build(base) {
       const state = looking(base, 1, 1, 9);
       state.values[CORNERS] = 1;
@@ -211,6 +213,7 @@ const tour = [
       is a fraction. This is a short proof that the floor never
       repeats.`,
     tryIt: 'Tiles → Thick ⁄ thin, nearby',
+    explore: 'The explorer counts the tiles within 30 units of the middle.',
     build: base => [keyframe(looking(base, 0, 0, 70), 6.0)],
   },
   {
@@ -238,7 +241,7 @@ const tour = [
     title: 'Order without repetition',
     body: `
       From far off the floor looks almost regular, and in a sense it
-      is: a laser shone through a crystal built this way gives sharp
+      is: electrons fired through a crystal built this way make sharp
       spots with ten-fold symmetry. Dan Shechtman saw exactly that in
       an alloy of aluminium and manganese in 1982. Crystallographers
       said it could not happen; it won him the Nobel Prize in 2011.
@@ -378,7 +381,7 @@ export const world = {
       toggle('Show the corners', CORNERS),
     ]),
     group('Phason shift', `
-      Sliding the slice through the hidden three dimensions moves
+      Sliding the slice through the hidden dimensions moves
       the five families of lines against one another. The tiling
       changes only by flips: three tiles that form a hexagon swap
       for the other three that fill it. Each flip is a local move,

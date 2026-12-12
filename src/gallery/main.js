@@ -35,9 +35,17 @@ const graphics = manageGraphics(canvas, () => {
   gl.bindVertexArray(gl.createVertexArray());
 }, () => { dirty = true; });
 
+/** True while a finger or the mouse is turning the view: that counts as
+    moving, so the picture stays quick to follow the hand. */
+let looking = false;
+canvas.addEventListener('pointerdown', () => { looking = true; });
+for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  addEventListener(end, () => { if (looking) { looking = false; dirty = true; } });
+}
+
 function draw() {
   if (!graphics.ready || document.hidden) { return; }
-  const ratio = quality.ratio(canvas, animation !== null || held.size > 0 || stroll !== null);
+  const ratio = quality.ratio(canvas, animation !== null || held.size > 0 || stroll !== null || looking);
   const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
   const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
   if (canvas.width !== width || canvas.height !== height) {

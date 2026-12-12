@@ -17,7 +17,8 @@
 button.plain { background: none; padding: 4px 7px; font-size: 1.15rem; line-height: 1; color: var(--accent); }
 #tourCard header, #tourCard footer { display: flex; align-items: center; gap: 10px; }
 #tourCard header { justify-content: space-between; }
-#tourCard .body { display: grid; gap: 0.7em; max-height: 190px; overflow-y: auto; font-size: 0.95rem; }
+#tourCard .body { display: grid; gap: 0.7em; max-height: min(34vh, 300px); overflow-y: auto; font-size: 0.95rem; }
+#rideCaption { white-space: pre-line; }
 #tourCard .body p { margin: 0; }
 
 /* A flat world's lettering over its picture: the numbers along an axis. */
@@ -45,3 +46,5 @@ button.plain { background: none; padding: 4px 7px; font-size: 1.15rem; line-heig
 #explorer hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
 #explorer .caption { margin: 0; }
 #explorerReport { display: grid; gap: 6px; }
+/* Words that scroll fade at the lower edge, to show there is more. */
+#tourCard .body { padding-bottom: 14px; -webkit-mask-image: linear-gradient(#000 calc(100% - 18px), transparent); mask-image: linear-gradient(#000 calc(100% - 18px), transparent); }

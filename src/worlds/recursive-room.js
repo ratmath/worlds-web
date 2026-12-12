@@ -145,6 +145,7 @@ const tour = [
       4k², … and that infinite list adds up to something finite:
       4 ⁄ (1 − k). All of them fit in about six units.`,
     tryIt: 'Depth → Tint each copy; Doorway → Scale',
+    explore: 'The explorer applies S to a point and shows every number.',
     build(base) {
       const tinted = copyState(base);
       tinted.values[TINT] = 1;
@@ -169,6 +170,7 @@ const tour = [
       copied again and again, heads for it, getting k times closer at
       each step.`,
     tryIt: 'Depth → Show a point\'s path',
+    explore: 'Move the point and watch its whole path move, still aimed at the same place.',
     build(base) {
       const p = copyState(base);
       p.values[SHOW_PATH] = 1;
@@ -228,6 +230,7 @@ const tour = [
       fixed factor is a logarithmic spiral. It is the curve of a
       nautilus shell, and the idea behind Escher's Print Gallery.`,
     tryIt: 'Doorway → Twist, Across and Up',
+    explore: 'With a twist, the explorer shows the turn in every step.',
     build(base) {
       const start = copyState(base);
       start.values[SHOW_PATH] = 1;

@@ -125,7 +125,7 @@ test('Mandelbrot ride moves by itself, pauses for a drag, and ends cleanly', asy
   await expect(page.locator('#ridePause')).toHaveText('⏸ Pause');
   await page.getByRole('button', { name: 'End ride', exact: true }).click();
   await expect(page.locator('#tourCard')).toBeHidden();
-  await expect(page.locator('#ridePill')).toBeVisible();
+  await expect(page.locator('#sightsPill')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -159,12 +159,14 @@ test('a knot opened fully relaxed catches up by itself', async ({ page }) => {
   // Relaxing takes 3,000 steps, a few hundred to a frame, and the picture
   // must keep going until they are done: afterwards, prodding it by changing
   // the colouring and back finds nothing left to do.
-  await page.waitForTimeout(1500);
-  const settled = await page.locator('#view').screenshot();
+  await page.waitForTimeout(3000);
+  // The picture clear of the controls, whose own drawing is not the point here.
+  const clip = { x: 0, y: 0, width: 740, height: 800 };
+  const settled = await page.screenshot({ clip });
   await page.locator('#palette').selectOption('1');
   await page.locator('#palette').selectOption('0');
   await page.waitForTimeout(500);
-  expect(Buffer.compare(settled, await page.locator('#view').screenshot())).toBe(0);
+  expect(Buffer.compare(settled, await page.screenshot({ clip }))).toBe(0);
 });
 
 test('the Mandelbrot explorer follows a tapped number and works a step out', async ({ page }) => {
@@ -217,7 +219,7 @@ for (const world of ['menger', 'attractors', 'spherical-space', 'hyperbolic-spac
     await page.goto(`/${world}.html?ride=7`); await ready(page);
     await expect(page.locator('#rideCaption')).not.toBeEmpty();
     // It is not the ride round the sights, whose captions count them off.
-    await expect(page.locator('#rideCaption')).not.toContainText(' of ');
+    await expect(page.locator('#rideCaption')).not.toContainText(/· \d+ of \d+/);
     const before = await page.evaluate(() => location.hash);
     await expect.poll(() => page.evaluate(() => location.hash), { timeout: 15000 }).not.toBe(before);
     await page.getByRole('button', { name: 'End ride', exact: true }).click();

@@ -356,6 +356,7 @@ const tour = [
       sliding one strand over another, and sliding a strand past a
       crossing. Anything that survives all three belongs to the knot.`,
     tryIt: 'This picture → Crossings seen',
+    explore: 'The explorer lists the crossings of the picture on screen.',
     build: base => [keyframe(showing(base, 2, 0, 0.0, -1.5), 4.0, 3.0), keyframe(showing(base, 2, 0, 0.0, -0.15), 6.0)],
   },
   {
@@ -396,6 +397,7 @@ const tour = [
       the determinant: a painting exists exactly when 3 divides it.
       The trefoil's is 3, the unknot's 1.`,
     tryIt: 'Colour → Three colours',
+    explore: 'The explorer writes out the equation at each crossing.',
     build: base => [keyframe(showing(base, 2, 1, 0.3, -1.3, 1), 4.0)],
   },
   {

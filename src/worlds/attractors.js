@@ -307,6 +307,7 @@ const tour = [
       axes are those three numbers. The rule tells it which way to
       move at every instant, and the curve is the path it has taken.`,
     tryIt: 'Time → Time shown',
+    explore: 'The explorer works out the velocity at any moment of the path.',
     build: base => [keyframe(still(base, 0), 2.0, 0.5), keyframe(still(base, 9), 14.0)],
   },
   {
@@ -357,6 +358,7 @@ const tour = [
       when he restarted a run from rounded-off numbers and got
       different weather.`,
     tryIt: 'Sensitivity → Twin path, Gap',
+    explore: 'The explorer lists the gap between the twins as it grows.',
     build(base) {
       const begin = still(base, 0);
       begin.values[TWIN] = 1;
@@ -377,6 +379,7 @@ const tour = [
       real measurement of the present is good enough to reach far
       into it. This is the butterfly effect.`,
     tryIt: 'Sensitivity → Gap',
+    explore: 'Change the gap in the explorer and see how little the parting time moves.',
     build(base) {
       const coarse = still(base, DURATION);
       coarse.values[TWIN] = 1;

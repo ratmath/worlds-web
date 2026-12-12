@@ -199,6 +199,7 @@ const tour = [
       into the colours, and after a few steps the answers fly off the
       picture. Which side of the border c is on decides everything.`,
     tryIt: 'The number c → Orbit of 0, then tap the picture',
+    explore: 'The explorer lists every answer for the number you choose, and works each squaring out.',
     build(base) {
       const state = copyState(base);
       state.values[INSET] = 0;
@@ -228,6 +229,7 @@ const tour = [
       the picture changes to a colouring that smooths between the
       counts.`,
     tryIt: 'View → Colour → Bands',
+    explore: 'Choose a point in a band and count the steps yourself.',
     build(base) {
       const bands = copyState(base);
       bands.values[INSET] = 0;
@@ -250,6 +252,7 @@ const tour = [
       has their numbers added together. Between the two and the three
       sits the five.`,
     tryIt: 'Tap a bulb with Orbit of 0 switched on',
+    explore: 'The explorer names the length of the cycle for any c inside the set.',
     build(base) {
       const state = looking(base, -0.25, 0.45, 1.9);
       state.values[INSET] = 0;
@@ -389,10 +392,12 @@ const tour = [
       meeting in threes, from the bulb of three, then spirals near the valley,
       then a lightning bolt at the tip of an antenna.
 
-      Each Julia set looks the same all the way round and at every
-      scale. The Mandelbrot set is richer: near any c, it looks like
+      Each Julia set has one character throughout: zoom in anywhere
+      along it and the same kinds of shape come back. The Mandelbrot
+      set is richer: near any c, it looks like
       the Julia set of that c.`,
     tryIt: 'Rule → Picture → Julia set, then the c sliders',
+    explore: 'On a Julia set the explorer\'s point is the starting number, and c is held fixed.',
     build(base) {
       const state = looking(base, 0, 0, 0.85);
       state.values[PICTURE] = 1;

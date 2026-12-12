@@ -110,6 +110,7 @@ const tour = [
       This space has no edge, and yet it is finite: 120 rooms fill it
       completely, the way six squares make a cube's surface.`,
     tryIt: 'Walk with W or the up arrow',
+    explore: 'The explorer lists the rooms by distance from home.',
     build: base => [keyframe(walking(base, 0), 1.5, 0.5), keyframe(walking(base, 2 * Math.PI), 30.0, 0, true)],
   },
   {
@@ -156,6 +157,7 @@ const tour = [
       The layers grow and then shrink again, like circles of latitude
       on a globe, which grow to the equator and shrink to the far
       pole.`,
+    explore: 'The explorer counts the rooms in each layer.',
     build(base) {
       const state = walking(base, 0.25, 0.7, 0.3, 0.9, 0.2);
       state.values[FOG] = 0;

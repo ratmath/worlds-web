@@ -161,6 +161,7 @@ const tour = [
       is the right way up again. On this surface, "up" is not a
       direction you can agree on all the way round.`,
     tryIt: 'Flag → Show flag, Position',
+    explore: 'The explorer works out the flag\'s direction at each lap.',
     build(base) {
       const start = copyState(base);
       start.values[TWISTS] = 1;
@@ -231,6 +232,7 @@ const tour = [
       room for it to miss. The crossing belongs to the picture, not
       to the surface.`,
     tryIt: 'Surface → Figure-eight tube',
+    explore: 'The flag works here too: it comes back reversed after one lap.',
     build(base) {
       const p = copyState(base);
       p.values[SURFACE] = 1;

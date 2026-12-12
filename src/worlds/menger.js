@@ -67,6 +67,7 @@ const tour = [
       What is left is 20 small cubes, and a hole straight through the
       middle in all three directions. Watch the holes open.`,
     tryIt: 'Shape → Level',
+    explore: 'Pick a point and see which of the 27 cubes it falls in, and whether that cube is one of the 7 removed.',
     build(base) {
       const solid = copyState(base);
       solid.values[LEVEL] = 0;
@@ -163,6 +164,7 @@ const tour = [
       third the size. Unlike the Mandelbulb's bent, approximate copies,
       these are exact.`,
     tryIt: 'View → Zoom, with Shape → Level raised to match',
+    explore: 'A point near the corner has the address (2,2,2)(2,2,2)… Each zoom by 3 just drops the first digit.',
     build(base) {
       const p = copyState(base);
       p.yaw = CORNER_YAW;
@@ -216,6 +218,7 @@ const tour = [
       Then on to its own child, three times smaller again. Every room
       in the sponge has 20 children like this.`,
     tryIt: 'Double-click, then View → Zoom',
+    explore: 'Read the address of a point in each chamber: the parent\'s digits are (1,1,1); a child\'s start (2,2,1), then (1,1,1).',
     build(base) {
       const parent = copyState(base);
       parent.yaw = 0.5;

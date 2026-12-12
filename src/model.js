@@ -8,6 +8,8 @@ export class MandelbulbModel {
   isInteracting = false;
   /** True while a tour step or focus move is animating the parameters. */
   isAnimating = false;
+  /** True while an animation waits at a pause: the picture is at rest then. */
+  isHolding = false;
   /** Index into `Tour.steps` while the guided tour is showing. */
   tourIndex = null;
   /**
@@ -311,6 +313,7 @@ export class MandelbulbModel {
 
   cancelAnimation() {
     this.#animation = null;
+    this.isHolding = false;
     if (this.isAnimating) {
       this.isAnimating = false;
       this.#changed();
@@ -329,6 +332,7 @@ export class MandelbulbModel {
     this.#activeInteractions.clear();
     this.isInteracting = false;
     this.isAnimating = true;
+    this.isHolding = false;
     this.#animation = { keyframes, index: 0, start: null, began: null, holdUntil: null };
     this.#changed();
   }
@@ -342,6 +346,7 @@ export class MandelbulbModel {
     if (animation.holdUntil !== null) {
       if (now < animation.holdUntil) { return; }
       animation.holdUntil = null;
+      this.isHolding = false;
       animation.index += 1;
       animation.start = null;
       if (animation.index >= animation.keyframes.length) {
@@ -362,7 +367,10 @@ export class MandelbulbModel {
     const old = this.parameters;
     this.parameters = M.interpolate(animation.start, keyframe.target, eased);
     this.#keepProbeOnSurface(old);
-    if (linear >= 1) { animation.holdUntil = now + keyframe.hold * 1000; }
+    if (linear >= 1) {
+      animation.holdUntil = now + keyframe.hold * 1000;
+      this.isHolding = keyframe.hold > 0.3;
+    }
     this.#changed();
   }
 }

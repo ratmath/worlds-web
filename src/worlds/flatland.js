@@ -184,6 +184,7 @@ const tour = [
       again. The pale wedge on the map is his field of view, and the
       bright edges are the parts of each shape he can see.`,
     tryIt: 'Drag to turn; walk with the buttons or W A S D',
+    explore: 'The explorer follows one line of sight from the eye to whatever it meets.',
     build: base => [
       keyframe(base, 2.0, 2.0),
       keyframe(standing(base, 0, -3.1, Math.PI / 2 + 0.5), 4.0, 0.5),
@@ -205,6 +206,7 @@ const tour = [
       you is brightest in the middle. Flatlanders of the upper
       classes spent years at school learning to read shapes this way.`,
     tryIt: 'Seeing → Fog; View → Colour → Plain',
+    explore: 'The explorer works out how much the fog dims one point of the band.',
     build(base) {
       const clear = copyState(base);
       clear.palette = 1;

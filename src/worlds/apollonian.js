@@ -82,6 +82,7 @@ const tour = [
       2(k₁ + k₂ + k₃) − k₄, a whole number whenever the others are.
       Every circle here, down to the smallest, has a whole-number
       curvature: 6, 11, 14, 15, 18, 23, …`,
+    explore: 'Choose any circle: the explorer works out its curvature.',
     build(base) {
       const state = looking(base, 0.25, 0.45, 1.4);
       state.palette = 1;
@@ -101,6 +102,7 @@ const tour = [
       crosses in place and throws the fourth into the gap. The whole
       gasket is the first four circles seen in a hall of four mirrors.`,
     tryIt: 'Mirrors → Show the mirrors',
+    explore: 'The explorer folds a point back through the mirrors, one inversion at a time.',
     build(base) {
       const state = copyState(base);
       state.values[SHOW_MIRRORS] = 1;

@@ -242,6 +242,7 @@ const tour = [
       drawn into the same two-step dance. Newton's method is
       usually superb, but it comes with no guarantee.`,
     tryIt: 'One guess → Show its path, then tap in the black',
+    explore: 'The explorer lists the hops between 0 and 1.',
     build(base) {
       const state = placing(base, [[-1.76929, 0], [0.88465, 0.58974], [0.88465, -0.58974]]);
       state.values[PATH] = 1;
@@ -358,6 +359,7 @@ const tour = [
       exp, log, sqrt, sinh, cosh and tanh. The slope is worked
       out for you.`,
     tryIt: 'Function → Formula → Your own, then type',
+    explore: 'The explorer shows the value and slope the formula gives at each step.',
     build: base => [keyframe(using(base, 6, 12), 2.5)],
   },
   {

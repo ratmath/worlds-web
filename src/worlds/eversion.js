@@ -297,6 +297,7 @@ const tour = [
       where the surface has passed through itself, but nothing has been
       creased.`,
     tryIt: 'Eversion → Progress, from 0 to 0.15',
+    explore: 'Follow one point through the formulas.',
     build(base) {
       const start = at(base, 0);
       start.pitch = -0.7;
@@ -397,6 +398,7 @@ const tour = [
       toward you.
 
       Each point keeps its latitude and longitude from start to finish.`,
+    explore: 'The explorer runs one point through the formulas, step by step.',
     build(base) {
       const s = at(base, 0.3);
       s.values[SLATS] = 0;

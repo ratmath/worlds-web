@@ -199,13 +199,27 @@ uniform sampler2D uScene;
 // over it (1 shows this one alone).
 uniform sampler2D uPrevious;
 uniform vec3 uSizeAndMix;
+// How many of the picture's pixels go into one of the screen's, each way.
+uniform float uShrink;
 out vec4 fragColor;
+vec3 picture(vec2 at) {
+  if (uShrink < 1.2) { return texture(uScene, at).rgb; }
+  // A picture drawn finer than the screen: four samples spread over the
+  // screen pixel average its edges smooth.
+  vec2 d = 0.25 * uShrink / vec2(textureSize(uScene, 0));
+  return 0.25 * (texture(uScene, at + d).rgb + texture(uScene, at - d).rgb
+    + texture(uScene, at + vec2(d.x, -d.y)).rgb + texture(uScene, at + vec2(-d.x, d.y)).rgb);
+}
 void main() {
-  vec3 c = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb;
+  vec2 at = gl_FragCoord.xy / uSizeAndMix.xy;
+  vec3 c = picture(at);
   if (uSizeAndMix.z < 1.0) {
-    c = mix(texture(uPrevious, gl_FragCoord.xy / uSizeAndMix.xy).rgb, c, uSizeAndMix.z);
+    c = mix(texture(uPrevious, at).rgb, c, uSizeAndMix.z);
   }
-  fragColor = vec4(mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), 1.0);
+  c = mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  // A grain finer than one step of colour, so smooth skies do not band.
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  fragColor = vec4(c + (grain - 0.5) / 255.0, 1.0);
 }`;
 
 const ROTATIONS = `
@@ -382,7 +396,19 @@ void main() {
 const clamp = (value, lo, hi) => Math.min(Math.max(value, lo), hi);
 const escapeHTML = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 /** Paragraphs of a note or caption written as one indented block of text. */
-const paragraphs = text => text.split(/\n\s*\n/).map(p => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+const paragraphs = text => handWords(text).split(/\n\s*\n/).map(p => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+/**
+ * The texts are written for fingers, as in the app: tap, double-tap, pinch.
+ * With a mouse the same things are a click, a double-click and the wheel,
+ * and the words are changed to say so.
+ */
+const HAND_WORDS = [[/\bClick or tap\b/g, 'Click'], [/\bclick or tap\b/g, 'click'], [/\bDouble-tap/g, 'Double-click'], [/\bdouble-tap/g, 'double-click'], [/\bdouble tap/g, 'double click'],
+  [/\bPinch\b/g, 'Scroll'], [/\bpinch\b/g, 'scroll'], [/\bTap\b/g, 'Click'], [/\btap\b/g, 'click'],
+  [/\bTaps\b/g, 'Clicks'], [/\btaps\b/g, 'clicks'], [/\bTapping\b/g, 'Clicking'], [/\btapping\b/g, 'clicking']];
+export function handWords(text) {
+  if (globalThis.matchMedia?.('(pointer: coarse)').matches ?? false) { return text; }
+  return HAND_WORDS.reduce((words, [from, to]) => words.replace(from, to), String(text));
+}
 const MAX_MARKERS = 96;
 
 const PAGE = `
@@ -420,7 +446,7 @@ export function sightsRide(world, sights) {
           if (world.tourKeepsPalette !== false) { base.palette = current.palette; }
           const frames = sight.build(base).map(frame => ({ ...frame, duration: frame.duration / pace, hold: frame.hold / pace }));
           if (frames.length === 0) { return [keyframe(base, 2)]; }
-          frames[0].caption = `${sight.title} · ${place}`;
+          frames[0].caption = `${sight.title} · ${place}${sight.about ? '\n' + sight.about : ''}`;
           frames[frames.length - 1].hold += Math.max(settings.pause ?? 3, 0);
           return frames;
         },
@@ -440,7 +466,8 @@ export function start(world) {
   /** Places worth riding to: a world's own list, or the stops of its tour
       (all but the last, which hands the world over). */
   const sights = world.sights
-    ?? world.tour.slice(0, -1).map((stop, index) => ({ title: stop.title, build: stop.build, tourStop: index }));
+    ?? world.tour.slice(0, -1).map((stop, index) => ({ title: stop.title, build: stop.build, tourStop: index,
+      about: (paragraphs(stop.body)[0] ?? '').match(/^.*?[.!?](?=\s|$)/)?.[0] ?? '' }));
   /** The world's own ride, or failing that a ride round its sights. */
   const theRide = world.ride ?? (sights.length ? sightsRide(world, sights) : null);
 
@@ -496,7 +523,7 @@ export function start(world) {
     meshBuffers = null;
     compile('scene', FULLSCREEN, world.fragment,
       ['U.resolutionAndCone', 'U.camera', 'U.focus', 'U.budget', 'U.v[0]', 'markers[0]', 'uData']);
-    compile('present', FULLSCREEN, PRESENT, ['uScene', 'uPrevious', 'uSizeAndMix']);
+    compile('present', FULLSCREEN, PRESENT, ['uScene', 'uPrevious', 'uSizeAndMix', 'uShrink']);
     previous = null;
     blend = null;
     if (world.lines) {
@@ -537,8 +564,10 @@ export function start(world) {
     const color = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, color);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.SRGB8_ALPHA8, width, height);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const depth = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
@@ -632,7 +661,7 @@ export function start(world) {
       if (t >= 1) { blend = null; }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, target.width, target.height);
+    gl.viewport(0, 0, canvas.width, canvas.height);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(programs.present.program);
@@ -643,21 +672,29 @@ export function start(world) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, target.color);
     gl.uniform1i(programs.present.uniforms.uScene, 0);
-    gl.uniform3f(programs.present.uniforms.uSizeAndMix, target.width, target.height, mix);
+    gl.uniform3f(programs.present.uniforms.uSizeAndMix, canvas.width, canvas.height, mix);
+    gl.uniform1f(programs.present.uniforms.uShrink, target.width / canvas.width);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   function draw(now) {
     if (!graphics.ready || document.hidden || !$('error').hidden) { return; }
-    const ratio = qualitySettings.ratio(canvas, moving() || isPlaying(), now);
+    // The canvas has the screen's own pixels. The picture is drawn into a
+    // target of its own size: coarser than the screen while it moves, if
+    // the machine needs that, and finer at rest, to be averaged down.
+    const active = moving() || isPlaying() || behind;
+    const ratio = qualitySettings.ratio(canvas, active, now, 1.5);
+    const native = qualitySettings.native(canvas);
+    const canvasWidth = Math.max(1, Math.round(canvas.clientWidth * native));
+    const canvasHeight = Math.max(1, Math.round(canvas.clientHeight * native));
+    if (canvas.width !== canvasWidth || canvas.height !== canvasHeight) {
+      canvas.width = canvasWidth;
+      canvas.height = canvasHeight;
+    }
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
     const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
     // Quality 1 leaves out occlusion and shadows while the picture is being moved.
-    const quality = moving() || isPlaying() || qualitySettings.mode === 'economy' ? 1 : 2;
+    const quality = active || qualitySettings.mode === 'economy' ? 1 : 2;
     // Coming to rest: keep the rough picture to fade the fine one in over.
     if (quality === 2 && lastQuality === 1 && !reducedMotion() && keepPicture()) { blend = { began: now }; }
     if (quality === 1) { blend = null; }
@@ -820,7 +857,7 @@ export function start(world) {
 
   // MARK: Direct manipulation
 
-  const moving = () => interactions.size > 0 || animation !== null;
+  const moving = () => interactions.size > 0 || (animation !== null && !animation.resting);
 
   function setInteraction(kind, active) {
     if (active) {
@@ -834,7 +871,7 @@ export function start(world) {
       interactions.delete(kind);
     }
     dirty = true;
-    refreshSpinner();
+    refreshTransport();
   }
 
   function dragBy(dx, dy) {
@@ -848,7 +885,7 @@ export function start(world) {
   }
 
   function step(forward, right, up) {
-    if (!world.step || tourIndex !== null) { return; }
+    if (!world.step) { return; }
     animation = null;
     world.step(state, probe, forward, right, up);
     changed();
@@ -1073,7 +1110,7 @@ export function start(world) {
       return;
     }
     const move = KEYS[key];
-    if (!move || !world.step || tourIndex !== null) { return; }
+    if (!move || !world.step) { return; }
     event.preventDefault();
     if (move[2] !== 0) {
       if (!event.repeat) { step(...move); }
@@ -1093,7 +1130,7 @@ export function start(world) {
   window.addEventListener('keyup', event => releaseKeys(event.key.toLowerCase()));
   window.addEventListener('blur', () => releaseKeys());
   function walkHeld(now, dt) {
-    if (heldKeys.size === 0 || !world.step || tourIndex !== null || dt <= 0) { return; }
+    if (heldKeys.size === 0 || !world.step || dt <= 0) { return; }
     let forward = 0;
     let right = 0;
     let since = now;
@@ -1110,7 +1147,47 @@ export function start(world) {
 
   // MARK: Animation
 
-  function animate(frames) {
+  /** When each stretch of an animation starts, stops moving, and ends. */
+  function schedule(frames) {
+    let time = 0;
+    const marks = frames.map(frame => {
+      const start = time;
+      time += frame.duration + frame.hold;
+      return { start, arrive: start + frame.duration, end: time };
+    });
+    return { frames, marks, total: time };
+  }
+
+  /**
+   * The state a planned animation has reached after `time` seconds, having
+   * set out from `start`. Because it depends on nothing else, an animation
+   * can be moved to any moment, backward as well as forward.
+   */
+  function stateAt(plan, start, time) {
+    const { frames, marks } = plan;
+    let index = marks.findIndex(mark => time < mark.end);
+    if (index < 0) { index = frames.length - 1; }
+    const frame = frames[index];
+    const from = index === 0 ? start : frames[index - 1].target;
+    const linear = frame.duration > 0 ? clamp((time - marks[index].start) / frame.duration, 0, 1) : 1;
+    // A stretch starts gently if nothing was moving before it and ends
+    // gently if there is a pause after it; between two stretches that run
+    // on, the motion carries through without coming to a halt.
+    const before = frames[index - 1];
+    const fromRest = !before || before.hold > 0 || before.duration === 0;
+    const toRest = index === frames.length - 1 || frame.hold > 0;
+    const eased = fromRest && toRest ? linear * linear * (3 - 2 * linear)
+      : fromRest ? linear * linear * (2 - linear)
+        : toRest ? 1 - (1 - linear) * (1 - linear) * (1 + linear)
+          : linear;
+    return {
+      state: linear >= 1 ? copyState(frame.target) : interpolate(from, frame.target, eased, world, frame.direct),
+      resting: linear >= 1,
+      index,
+    };
+  }
+
+  function animate(frames, { at = 0, from = null } = {}) {
     interactions.clear();
     glide = null;
     wheelZoom = null;
@@ -1118,45 +1195,36 @@ export function start(world) {
       animation = null;
       state = copyState(frames.at(-1).target);
       if (world.playback) { state.values[world.playback.play] = 0; }
-      changed(); refreshSpinner(); return;
+      if (tourRun) { tourRun.time = tourRun.plan.total; }
+      changed(); refreshTransport(); return;
     }
-    animation = frames.length > 0 ? { frames, index: 0, from: null, began: 0 } : null;
-    refreshSpinner();
+    animation = frames.length > 0
+      ? { ...schedule(frames), start: from, time: at, resting: false, restingAt: -1 } : null;
+    refreshTransport();
   }
 
-  function stepAnimation(now) {
+  function stepAnimation(dt) {
     if (!animation) { return; }
-    const frame = animation.frames[animation.index];
-    if (animation.from === null) {
-      animation.from = copyState(state);
-      animation.began = now;
-    }
-    const elapsed = (now - animation.began) / 1000;
-    const linear = frame.duration > 0 ? Math.min(elapsed / frame.duration, 1) : 1;
-    // A stretch starts gently if nothing was moving before it and ends
-    // gently if there is a pause after it; between two stretches that run
-    // on, the motion carries through without coming to a halt.
-    const before = animation.frames[animation.index - 1];
-    const fromRest = !before || before.hold > 0 || before.duration === 0;
-    const toRest = animation.index === animation.frames.length - 1 || frame.hold > 0;
-    const eased = fromRest && toRest ? linear * linear * (3 - 2 * linear)
-      : fromRest ? linear * linear * (2 - linear)
-        : toRest ? 1 - (1 - linear) * (1 - linear) * (1 + linear)
-          : linear;
-    state = interpolate(animation.from, frame.target, eased, world, frame.direct);
+    if (animation.start === null) { animation.start = copyState(state); } else { animation.time += dt; }
+    const found = stateAt(animation, animation.start, animation.time);
+    const frame = animation.frames[found.index];
     if (frame.caption !== undefined && ride && ride.caption !== frame.caption) {
       ride.caption = frame.caption;
       refreshRideCard();
     }
-    if (elapsed >= frame.duration + frame.hold) {
-      animation.index += 1;
-      animation.from = null;
-      if (animation.index >= animation.frames.length) {
-        animation = null;
-        refreshSpinner();
-      }
+    const finished = animation.time >= animation.total;
+    // Waiting at a pause, the picture is at rest: it is drawn once more,
+    // sharply, and then left alone until the animation moves on.
+    const waiting = found.resting && !finished && animation.marks[found.index].end - animation.time > 0.3;
+    if (!(waiting && animation.restingAt === found.index)) {
+      state = found.state;
+      changed();
     }
-    changed();
+    animation.restingAt = waiting ? found.index : -1;
+    animation.resting = waiting;
+    if (tourRun && tourRun.animation === animation) { tourRun.time = Math.min(animation.time, animation.total); }
+    if (finished) { animation = null; }
+    refreshTransport();
   }
 
   // MARK: Controls
@@ -1182,7 +1250,7 @@ export function start(world) {
       case 'movePad':
         return `<div data-control="${id}"><div class="pad">${PAD.map(([symbol, label], i) =>
           `<button data-move="${i}" aria-label="${label}">${symbol}</button>`).join('')}</div>
-          <p class="caption">${escapeHTML(world.stepHint ?? 'Arrow keys or W A S D walk; E and Q go up and down.')}</p></div>`;
+          <p class="caption">${escapeHTML(handWords(world.stepHint ?? 'Arrow keys or W A S D walk; E and Q go up and down.'))}</p></div>`;
       default:
         return `<div class="readout" data-control="${id}"><span>${title}</span><span class="value"></span></div>`;
     }
@@ -1205,10 +1273,9 @@ export function start(world) {
       <a class="back" href="${world.shelf?.href ?? 'index.html'}">‹ ${escapeHTML(world.shelf?.title ?? 'All worlds')}</a>
       <div><p class="eyebrow">${escapeHTML(world.title)}</p><h2 class="compact">${escapeHTML(world.formula)}</h2></div>
       <button id="tourStart">▶ Guided tour</button>
-      <button id="sightsStart">✦ Rides and sights</button>
+      ${sights.length || theRide ? '<button id="sightsStart">✦ Rides and sights</button>' : ''}
       ${world.explorer ? `<button id="explorerStart">ƒ ${escapeHTML(world.explorer.buttonTitle)}</button>
       <p class="caption">${escapeHTML(world.explorer.blurb)}</p>` : ''}
-      ${theRide ? `<button id="rideStart">🎢 ${escapeHTML(theRide.title)}</button>` : ''}
       ${world.controlGroups.map(g => section(g.title, g.note, g.controls.map(c => controlHTML(c, id++)).join(''))).join('')}
       ${section('View', world.viewNote, `
         <label class="row"><span class="title">Zoom</span><span class="value" id="zoomValue"></span>
@@ -1268,9 +1335,8 @@ export function start(world) {
       button.addEventListener('click', event => { if (event.detail === 0) { step(...move); } });
     }
     $('tourStart').addEventListener('click', () => showTourStep(0));
-    $('sightsStart').addEventListener('click', () => showWelcome(false));
+    $('sightsStart')?.addEventListener('click', () => showWelcome(false));
     $('explorerStart')?.addEventListener('click', () => (explorerOpen ? closeExplorer() : openExplorer()));
-    $('rideStart')?.addEventListener('click', () => startRide());
     $('resetView').addEventListener('click', resetView);
     $('resetShape').addEventListener('click', resetShape);
   }
@@ -1284,7 +1350,7 @@ export function start(world) {
       $('rideWhere').textContent = theRide.where?.(state) ?? '';
     }
     const panel = $('controls');
-    if (panel.hidden || panel.classList.contains('touring')) { return; }
+    if (panel.hidden) { return; }
     for (const row of panel.querySelectorAll('[data-control]')) {
       const control = controls[Number(row.dataset.control)];
       row.hidden = !control.visible(state);
@@ -1311,53 +1377,212 @@ export function start(world) {
 
   // MARK: Guided tour
 
-  function refreshSpinner() {
+  /**
+   * The tour under way: every stop's animation planned ahead, so that the
+   * whole tour lies along one slider. `time` is how far the stop on show
+   * has played, and `starts` the state each stop set out from.
+   */
+  let tourRun = null;
+  /** The stop to come back to, while the explorer is open from the tour. */
+  let tourReturn = null;
+
+  function refreshTransport() {
     const spinner = $('tourSpinner');
-    if (spinner) { spinner.hidden = animation === null; }
+    if (spinner) { spinner.hidden = animation === null || animation.resting; }
+    if (!tourRun || !$('tourPlay')) { return; }
+    const playing = animation !== null && tourRun.animation === animation;
+    const done = tourRun.time >= tourRun.plan.total - 1e-6;
+    const label = playing ? '⏸ Pause' : done ? '↺ Replay' : '▶ Play';
+    if ($('tourPlay').textContent !== label) { $('tourPlay').textContent = label; }
+    if (!tourRun.scrubbing) { $('tourTime').value = tourRun.offsets[tourRun.index] + tourRun.time; }
   }
 
-  function showTourStep(index) {
-    endRide();
-    endSight();
-    closeWelcome(false);
-    closeExplorer();
-    tourIndex = index;
-    const stop = world.tour[index];
-    const last = index === world.tour.length - 1;
-    $('tourCard').innerHTML = `
-      <header><p class="eyebrow">Guided tour · ${index + 1} of ${world.tour.length}</p>
-        <button id="tourEnd" class="plain" aria-label="End tour">✕</button></header>
-      <h2>${escapeHTML(stop.title)}</h2>
-      <div class="body">${paragraphs(stop.body).map(p => `<p>${escapeHTML(p)}</p>`).join('')}</div>
-      ${stop.tryIt ? `<p class="caption">☰ ${escapeHTML(stop.tryIt)}</p>` : ''}
-      <footer><button id="tourBack" ${index === 0 ? 'disabled' : ''}>‹ Back</button>
-        <button id="tourReplay">↺ Replay</button><span class="spacer"></span>
-        <span id="tourSpinner" class="spinner" aria-label="Animating"></span>
-        <button id="tourNext" class="prominent">${last ? '✓ Finish' : 'Next ›'}</button></footer>`;
-    $('tourCard').hidden = false;
-    $('controls').classList.add('touring');
-    $('controlsToggle').hidden = true;
-    $('modeButtons').hidden = true;
-    $('tourEnd').addEventListener('click', endTour);
-    $('tourBack').addEventListener('click', () => showTourStep(index - 1));
-    $('tourReplay').addEventListener('click', () => showTourStep(index));
-    $('tourNext').addEventListener('click', () => (last ? endTour() : showTourStep(index + 1)));
+  /** The state a stop sets out from when it is reached by the slider. */
+  function tourStart(index) {
+    return tourRun.starts[index]
+      ?? (index > 0 ? copyState(tourRun.plans[index - 1].frames.at(-1).target) : copyState(tourRun.base));
+  }
+
+  function beginTour() {
     // Steps animate to a fully specified state, so the tour looks the same
     // whatever was changed beforehand. Only the palette is kept.
     const base = copyState(world.defaults);
     if (world.tourKeepsPalette !== false) { base.palette = state.palette; }
-    animate(stop.build(base));
+    const plans = world.tour.map(stop => schedule(stop.build(copyState(base))));
+    // Along the slider a stop is at least two seconds long, so that even
+    // one with no movement can be found and chosen.
+    const spans = plans.map(plan => Math.max(plan.total, 2));
+    const offsets = [];
+    let length = 0;
+    for (const span of spans) { offsets.push(length); length += span; }
+    // The slider's track shows the tour's time: bright while the picture
+    // moves, dim while it waits, with a gap between one stop and the next.
+    const percent = time => (100 * time / length).toFixed(3) + '%';
+    const bands = [];
+    plans.forEach((plan, index) => {
+      const from = offsets[index];
+      const end = from + spans[index];
+      const gap = Math.min(0.004 * length, 0.2 * spans[index]);
+      for (const mark of plan.marks) {
+        if (mark.arrive > mark.start) { bands.push(['var(--timeline-move)', from + mark.start, Math.min(from + mark.arrive, end - gap)]); }
+      }
+      bands.push(['transparent', end - gap, end]);
+    });
+    bands.sort((a, b) => a[1] - b[1]);
+    let track = 'linear-gradient(to right';
+    let cursor = 0;
+    for (const [color, a, b] of bands) {
+      if (b <= cursor) { continue; }
+      const start = Math.max(a, cursor);
+      if (start > cursor) { track += `, var(--timeline-wait) ${percent(cursor)}, var(--timeline-wait) ${percent(start)}`; }
+      track += `, ${color} ${percent(start)}, ${color} ${percent(b)}`;
+      cursor = b;
+    }
+    track += ')';
+    tourRun = { base, plans, offsets, length, starts: [], index: 0, plan: plans[0], time: 0, animation: null,
+      scrubbing: false, controlsWere: !$('controls').hidden };
+
+    $('tourCard').innerHTML = `
+      <header><p class="eyebrow" id="tourCount"></p>
+        <button id="tourEnd" class="plain" aria-label="End tour">✕</button></header>
+      <h2 id="tourTitle"></h2>
+      <div class="body" id="tourBody"></div>
+      <div id="tourExtras"></div>
+      <div class="timeline"><input type="range" id="tourTime" min="0" max="${length}" step="any"
+        aria-label="Place in the tour" style="--track: ${track}"></div>
+      <footer><button id="tourBack">‹ Back</button>
+        <button id="tourPlay">⏸ Pause</button><span class="spacer"></span>
+        <span id="tourSpinner" class="spinner" aria-label="Animating"></span>
+        <button id="tourNext" class="prominent">Next ›</button></footer>`;
+    $('tourCard').hidden = false;
+    // The controls stay within reach during a tour, closed until asked for.
+    setControls(false);
+    $('modeButtons').hidden = true;
+    $('tourEnd').addEventListener('click', endTour);
+    $('tourBack').addEventListener('click', () => showTourStep(tourRun.index - 1));
+    $('tourNext').addEventListener('click', () =>
+      (tourRun.index === world.tour.length - 1 ? endTour() : showTourStep(tourRun.index + 1)));
+    $('tourPlay').addEventListener('click', () => {
+      if (animation !== null && tourRun.animation === animation) {
+        animation = null;
+        refreshTransport();
+      } else if (tourRun.time >= tourRun.plan.total - 1e-6) {
+        showTourStep(tourRun.index);
+      } else {
+        playTour();
+      }
+    });
+    const slider = $('tourTime');
+    slider.addEventListener('input', () => {
+      // Dragging the slider moves the tour to that moment and holds it there.
+      tourRun.scrubbing = true;
+      const at = Number(slider.value);
+      let index = tourRun.offsets.findLastIndex(offset => offset <= at);
+      if (index < 0) { index = 0; }
+      if (index !== tourRun.index) {
+        tourRun.index = index;
+        tourRun.plan = tourRun.plans[index];
+        fillTourCard();
+      }
+      tourRun.time = clamp(at - tourRun.offsets[index], 0, tourRun.plan.total);
+      animation = null;
+      interactions.clear();
+      state = stateAt(tourRun.plan, tourStart(index), tourRun.time).state;
+      interactions.add('timeline');
+      changed();
+      refreshTransport();
+    });
+    for (const end of ['change', 'pointerup', 'pointercancel', 'blur']) {
+      slider.addEventListener(end, () => {
+        if (!tourRun) { return; }
+        tourRun.scrubbing = false;
+        setInteraction('timeline', false);
+        refreshTransport();
+      });
+    }
+  }
+
+  /** Writes the words of the stop on show into the card. */
+  function fillTourCard() {
+    const index = tourRun.index;
+    const stop = world.tour[index];
+    const last = index === world.tour.length - 1;
+    $('tourCount').textContent = `Guided tour · ${index + 1} of ${world.tour.length}`;
+    $('tourTitle').textContent = stop.title;
+    $('tourBody').innerHTML = paragraphs(stop.body).map(p => `<p>${escapeHTML(p)}</p>`).join('');
+    $('tourBody').scrollTop = 0;
+    // A hint that names a control opens that control; one about the picture
+    // itself is only words.
+    const hint = stop.tryIt ?? '';
+    const names = hint.includes('→');
+    $('tourExtras').innerHTML = `
+      ${hint && names ? `<button id="tourTry" class="small hint">☰ ${escapeHTML(handWords(hint))}</button>` : ''}
+      ${hint && !names ? `<p class="caption">Try it: ${escapeHTML(handWords(hint))}</p>` : ''}
+      ${stop.explore && world.explorer ? `<button id="tourExplore" class="small hint">ƒ Explore the numbers here</button>
+        <p class="caption">${escapeHTML(handWords(stop.explore))}</p>` : ''}`;
+    $('tourTry')?.addEventListener('click', () => showControl(hint));
+    $('tourExplore')?.addEventListener('click', () => openExplorer(true));
+    $('tourBack').disabled = index === 0;
+    $('tourNext').textContent = last ? '✓ Finish' : 'Next ›';
+  }
+
+  /** Opens the controls at the one a hint names, written "Group → Control". */
+  function showControl(hint) {
+    setControls(true);
+    const panel = $('controls');
+    const [groupName, ...rest] = hint.split('→').map(part => part.trim().toLowerCase());
+    const wanted = rest.join(' ');
+    const heading = [...panel.querySelectorAll('section h3')].find(h => h.textContent.trim().toLowerCase() === groupName);
+    const group = heading?.closest('section');
+    if (!group) { return; }
+    // The control is the one whose name the rest of the hint begins with.
+    let found = null;
+    for (const row of group.querySelectorAll('[data-control], label.row')) {
+      const title = (row.querySelector('.title, span')?.textContent ?? '').trim().toLowerCase();
+      if (title && wanted.startsWith(title) && (!found || title.length > found.title.length)) { found = { row, title }; }
+    }
+    const goal = found?.row ?? group;
+    goal.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    goal.classList.add('pointed');
+    setTimeout(() => goal.classList.remove('pointed'), 2400);
+    goal.querySelector('input, select, button')?.focus({ preventScroll: true });
+  }
+
+  /** Plays the stop on show from where its time stands. */
+  function playTour() {
+    animate(tourRun.plan.frames, { at: tourRun.time, from: tourStart(tourRun.index) });
+    tourRun.animation = animation;
+    refreshTransport();
+  }
+
+  /** Goes to a stop and plays it, from its start unless `at` says otherwise. */
+  function showTourStep(index, at = 0) {
+    endRide();
+    endSight();
+    closeWelcome(false);
+    closeExplorer();
+    if (!tourRun) { beginTour(); }
+    tourIndex = index;
+    tourRun.index = index;
+    tourRun.plan = tourRun.plans[index];
+    tourRun.time = Math.min(at, tourRun.plan.total);
+    // Reached by Next or Back, a stop sets out from the view as it stands.
+    if (at === 0) { tourRun.starts[index] = copyState(state); }
+    fillTourCard();
+    playTour();
     layout();
   }
 
   function endTour() {
     if (tourIndex === null) { return; }
+    const controlsWere = tourRun?.controlsWere ?? false;
     tourIndex = null;
+    tourRun = null;
     animation = null;
+    interactions.delete('timeline');
     $('tourCard').hidden = true;
-    $('controls').classList.remove('touring');
-    $('controlsToggle').hidden = false;
     $('modeButtons').hidden = false;
+    if (controlsWere && !matchMedia('(max-width: 700px)').matches) { setControls(true); }
     layout();
     changed();
   }
@@ -1410,9 +1635,11 @@ export function start(world) {
     setProbe([0, 1, 2].map(i => probe[i] + (r[i] * right + u[i] * up - b[i] * away) * size).concat(probe[3]));
   }
 
-  function openExplorer() {
+  function openExplorer(fromTour = false) {
     if (!world.explorer) { return; }
+    const back = fromTour === true && tourRun ? { index: tourRun.index, time: tourRun.time } : null;
     endTour();
+    tourReturn = back;
     endRide();
     endSight();
     closeWelcome(false);
@@ -1427,6 +1654,7 @@ export function start(world) {
       <header><div><p class="eyebrow">${escapeHTML(explorer.title)}</p>
         <h2 class="compact">${escapeHTML(explorer.subtitle)}</h2></div>
         <button id="explorerClose" class="plain" aria-label="Close explorer">✕</button></header>
+      ${tourReturn ? `<button id="explorerBack" class="small">‹ Back to the tour, stop ${tourReturn.index + 1}</button>` : ''}
       ${explorer.coordinates.length ? `<h3>${escapeHTML(explorer.pointTitle)}</h3>
       ${explorer.coordinates.map((coordinate, index) => `<div class="value-row" data-coordinate="${index}">
         <span>${escapeHTML(coordinate.label)}</span>
@@ -1436,11 +1664,15 @@ export function start(world) {
       <div class="pad">${[['←', 'Move left', -1, 0, 0], ['↑', 'Move up', 0, 1, 0], ['↓', 'Move down', 0, -1, 0], ['→', 'Move right', 1, 0, 0],
         ...(explorer.coordinates.length > 2 ? [['↗', 'Move away', 0, 0, 1], ['↙', 'Move nearer', 0, 0, -1]] : [])]
         .map(([symbol, label, r, u, a]) => `<button data-nudge="${r},${u},${a}" aria-label="${label}">${symbol}</button>`).join('')}</div>
-      <p class="caption">${escapeHTML(explorer.moveHint)}</p>` : ''}
+      <p class="caption">${escapeHTML(handWords(explorer.moveHint))}</p>` : ''}
       <hr>
       <div id="explorerReport"></div>`;
     panel.hidden = false;
     $('explorerClose').addEventListener('click', closeExplorer);
+    $('explorerBack')?.addEventListener('click', () => {
+      const { index, time } = tourReturn;
+      showTourStep(index, Math.max(time, 1e-3));
+    });
     panel.addEventListener('input', onExplorerInput);
     panel.addEventListener('change', onExplorerInput);
     for (const button of panel.querySelectorAll('[data-nudge]')) {
@@ -1477,6 +1709,7 @@ export function start(world) {
   function closeExplorer() {
     if (!explorerOpen) { return; }
     explorerOpen = false;
+    tourReturn = null;
     const panel = $('explorer');
     panel.hidden = true;
     panel.removeEventListener('input', onExplorerInput);
@@ -1526,7 +1759,7 @@ export function start(world) {
 
   if (world.explorer) {
     $('modeButtons').insertAdjacentHTML('beforeend', '<button id="explorerPill" class="pill">ƒ Explorer</button>');
-    $('explorerPill').addEventListener('click', openExplorer);
+    $('explorerPill').addEventListener('click', () => openExplorer());
   }
 
   // MARK: Welcome and sights
@@ -1540,6 +1773,7 @@ export function start(world) {
     $('controls').hidden = !visible;
     $('controlsToggle').textContent = visible ? '✕' : '☰';
     $('controlsToggle').setAttribute('aria-label', visible ? 'Hide controls' : 'Show controls');
+    document.body.classList.toggle('controls-open', visible);
     refreshControls();
   }
 
@@ -1585,7 +1819,7 @@ export function start(world) {
     $('welcomeTour').addEventListener('click', () => showTourStep(0));
     $('welcomeRide')?.addEventListener('click', () => startRide());
     $('welcomeExplore').addEventListener('click', () => closeWelcome(true));
-    $('welcomeNumbers')?.addEventListener('click', openExplorer);
+    $('welcomeNumbers')?.addEventListener('click', () => openExplorer());
     for (const button of $('tourCard').querySelectorAll('[data-sight]')) {
       button.addEventListener('click', () => showSight(Number(button.dataset.sight)));
     }
@@ -1648,7 +1882,7 @@ export function start(world) {
   }
 
   if (sights.length) {
-    $('modeButtons').insertAdjacentHTML('beforeend', '<button id="sightsPill" class="pill">✦ Sights</button>');
+    $('modeButtons').insertAdjacentHTML('beforeend', '<button id="sightsPill" class="pill">✦ Rides and sights</button>');
     $('sightsPill').addEventListener('click', () => showWelcome(false));
   }
 
@@ -1715,7 +1949,7 @@ export function start(world) {
     ride.paused = true;
     animation = null;
     ride.caption = 'Paused. Look around, then carry on from here.';
-    refreshSpinner();
+    refreshTransport();
     refreshRideCard();
   }
 
@@ -1750,23 +1984,30 @@ export function start(world) {
     }
   }
 
-  if (theRide) {
-    $('modeButtons').insertAdjacentHTML('beforeend',
-      `<button id="ridePill" class="pill">🎢 ${escapeHTML(theRide.title)}</button>`);
-    $('ridePill').addEventListener('click', () => startRide());
-  }
-
   /** In a tall, narrow window the caption sits over the middle of the
       picture, so the picture is drawn higher up. */
   function layout() {
     const tall = canvas.clientHeight > canvas.clientWidth * 1.2;
     document.body.classList.toggle('tall', tall);
-    verticalShift = tall && explorerOpen ? 0.8
-      : tall && (tourIndex !== null || ride !== null || welcome || sightIndex !== null) ? 0.62 : 0;
+    const carded = tourIndex !== null || ride !== null || welcome || sightIndex !== null;
+    verticalShift = tall && explorerOpen ? 0.8 : tall && carded ? 0.62 : 0;
+    // In a short, wide window (a phone on its side) the card takes a column
+    // on the left and the picture the rest.
+    document.body.classList.toggle('beside', carded && innerHeight <= 520 && innerWidth > innerHeight * 1.3);
     dirty = true;
   }
 
   // MARK: Start
+
+  /** A world greets a visitor once in a visit, not at every return to it. */
+  function welcomedBefore() {
+    const key = `ratmath.welcomed.${world.id}`;
+    try {
+      if (sessionStorage.getItem(key)) { return true; }
+      sessionStorage.setItem(key, '1');
+    } catch { /* storage may be unavailable: greet every time */ }
+    return false;
+  }
 
   buildControls();
   // A world may add furniture of its own to the panel, such as a box to
@@ -1790,7 +2031,7 @@ export function start(world) {
     // ?ride starts the ride, and ?ride=7 always takes the same route.
     const seed = Number(query.get('ride'));
     startRide(query.get('ride') !== '' && Number.isInteger(seed) ? seed : undefined);
-  } else if (location.hash.length <= 1 && !query.has('plain')) {
+  } else if (location.hash.length <= 1 && !query.has('plain') && !welcomedBefore()) {
     // Arriving with no place in mind: a greeting, and a short flight in.
     // (?plain opens the world as it stands, for pictures and tests.)
     showWelcome(true);
@@ -1802,10 +2043,10 @@ export function start(world) {
   const isPlaying = () => !!world.playback && state.values[world.playback.play] > 0.5;
   let previousFrame = null;
   let behind = false;
-  canvas.addEventListener('webglcontextlost', () => { animation = null; interactions.clear(); pointers.clear(); pinch = null; previousFrame = null; refreshSpinner(); });
+  canvas.addEventListener('webglcontextlost', () => { animation = null; interactions.clear(); pointers.clear(); pinch = null; previousFrame = null; refreshTransport(); });
   addEventListener('visibilitychange', () => {
     previousFrame = null;
-    if (document.hidden) { animation = null; interactions.clear(); pointers.clear(); pinch = null; refreshSpinner(); }
+    if (document.hidden) { animation = null; interactions.clear(); pointers.clear(); pinch = null; refreshTransport(); }
     qualitySettings.lastFrame = null; dirty = true;
   });
   function loop(now) {
@@ -1816,7 +2057,7 @@ export function start(world) {
     if (ride && !ride.paused && animation === null && interactions.size === 0) {
       animate(ride.planner.next(state, ride.settings));
     }
-    stepAnimation(now);
+    stepAnimation(dt);
     coast(dt);
     walkHeld(now, dt);
     // A world may walk on by itself, as after a tap in the Escher stairs.
