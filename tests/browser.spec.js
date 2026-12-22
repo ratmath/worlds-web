@@ -230,7 +230,11 @@ for (const world of ['menger', 'attractors', 'spherical-space', 'hyperbolic-spac
 }
 
 test('powers of ten goes in by itself, and further reading opens elsewhere', async ({ page }) => {
+  // Without a graphics chip the shader alone takes a good ten seconds to
+  // prepare. The clock for the zoom starts once the first picture is up.
+  test.setTimeout(90000);
   await page.goto('/powers-of-ten.html'); await ready(page);
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   await page.locator('#tourCard').getByRole('button', { name: 'Explore on my own' }).click();
   const width = () => page.locator('#controls').getByText('Width of the view').locator('..').textContent();
   const before = await width();
