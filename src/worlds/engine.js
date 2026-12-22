@@ -683,7 +683,10 @@ export function start(world) {
     // target of its own size: coarser than the screen while it moves, if
     // the machine needs that, and finer at rest, to be averaged down.
     const active = moving() || isPlaying() || behind;
-    const ratio = qualitySettings.ratio(canvas, active, now, 1.5);
+    // Under the hand every picture must follow at once; a slow zoom that goes
+    // by itself may take its time over each frame.
+    const unhurried = !!world.unhurried && interactions.size === 0 && pointers.size === 0;
+    const ratio = qualitySettings.ratio(canvas, active, now, 1.5, unhurried);
     const native = qualitySettings.native(canvas);
     const canvasWidth = Math.max(1, Math.round(canvas.clientWidth * native));
     const canvasHeight = Math.max(1, Math.round(canvas.clientHeight * native));

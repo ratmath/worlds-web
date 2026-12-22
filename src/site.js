@@ -40,8 +40,9 @@ export class RenderQuality {
   /**
    * Drawn pixels to a CSS pixel. `supersample` lets a picture at rest be
    * drawn finer than the screen, to be averaged down for smooth edges.
+   * `unhurried` settles for thirty frames a second, to draw each sharper.
    */
-  ratio(canvas, moving, now = performance.now(), supersample = 1) {
+  ratio(canvas, moving, now = performance.now(), supersample = 1, unhurried = false) {
     if (document.hidden) { this.lastFrame = null; }
     const longest = Math.max(1, canvas.clientWidth, canvas.clientHeight);
     const native = this.native(canvas);
@@ -53,7 +54,7 @@ export class RenderQuality {
     if (moving && this.mode === 'auto' && this.lastFrame !== null && now > this.lastFrame) {
       const gap = Math.min(now - this.lastFrame, 100);
       this.frameTime = this.frameTime * 0.8 + gap * 0.2;
-      const [slow, quick] = this.throttled ? [44, 37] : [23, 19];
+      const [slow, quick] = this.throttled || unhurried ? [44, 37] : [23, 19];
       if (now - this.lastChange > 120) {
         if (this.frameTime > slow) {
           this.scale = Math.max(0.3, this.scale * 0.88);

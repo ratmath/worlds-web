@@ -44,7 +44,7 @@ function at(base, values, camera = {}) {
  * width of the view, in metres) at which the next takes over.
  */
 const SUBJECTS = [
-  { name: 'Skin', body: 0, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, 3.3], [5, 1.2], [6, -1.3], [7, -3.5], [8, -4.75], [9, -5.75], [10, -6.95], [20, -8.1], [21, -9.2], [25, -13.3], [24, -14.85], [26, -99]] },
+  { name: 'Skin', body: 0, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, 3.3], [5, 1.2], [6, -1.9], [7, -3.5], [8, -4.75], [9, -5.75], [10, -6.95], [20, -8.1], [21, -9.2], [25, -13.3], [24, -14.85], [26, -99]] },
   { name: 'Leaf', body: 0, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, 3.3], [5, 1.2], [6, -1.5], [11, -3.25], [12, -4.55], [13, -5.3], [14, -6.9], [15, -8.4], [22, -9.35], [25, -13.3], [24, -14.85], [26, -99]] },
   { name: 'Rock', body: 0, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, 3.3], [5, 1.2], [6, -1.1], [16, -4.2], [18, -8.3], [23, -9.5], [25, -13.3], [24, -14.85], [26, -99]] },
   { name: 'Centre of the Earth', body: 3, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, 6], [18, -8.3], [23, -9.5], [25, -13.3], [24, -14.85], [26, -99]] },
@@ -274,8 +274,9 @@ const tour = [
   {
     title: 'One metre',
     body: `
-      A hand lies on a blanket in a meadow. The view is about two metres
-      wide. The square marks the middle tenth of it.
+      Someone lies reading on a blanket in a meadow. The view is about
+      two metres wide. The square marks the middle tenth of it, around
+      one hand.
 
       In 1957 a Dutch schoolteacher, Kees Boeke, drew a book of pictures
       like this, each ten times wider than the last. Charles and Ray
@@ -527,4 +528,5 @@ export const world = {
     state.values[PAN_Y] = 0;
   },
   cameraBacksAwayWhenMoving: false,
+  unhurried: true,
 };

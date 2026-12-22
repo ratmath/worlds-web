@@ -186,6 +186,22 @@ test('Auto quality reduces resolution under slow moving frames and respects phon
   } finally { globalThis.matchMedia = original; globalThis.document = doc; }
 });
 
+test('An unhurried world keeps its resolution at thirty frames a second, where others give some up', () => {
+  const original = globalThis.matchMedia, doc = globalThis.document;
+  try {
+    globalThis.document = { hidden: false };
+    globalThis.matchMedia = () => ({ matches: false });
+    const canvas = { clientWidth: 1200, clientHeight: 800 };
+    const after = unhurried => {
+      const quality = new RenderQuality();
+      for (let i = 0; i <= 60; i++) { quality.ratio(canvas, true, i * 33, 1.5, unhurried); }
+      return quality.ratio(canvas, true, 61 * 33, 1.5, unhurried);
+    };
+    assert.equal(after(true), 1);
+    assert.ok(after(false) < 0.8);
+  } finally { globalThis.matchMedia = original; globalThis.document = doc; }
+});
+
 test('XR startup failure ends acquired sessions, and concurrent starts are ignored', async () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   let requested = 0, ended = 0;
