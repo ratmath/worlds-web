@@ -390,7 +390,7 @@ const tour = [
   {
     title: 'How the picture is drawn',
     body: `
-      The other worlds in this app are drawn from a formula evaluated
+      Most worlds in this app are drawn from a formula evaluated
       at every pixel. This surface moves and passes through itself, so
       it is drawn the older way: about nineteen thousand points of the
       sphere are run through the eversion formulas, joined into
