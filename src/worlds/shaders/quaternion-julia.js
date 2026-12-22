@@ -331,6 +331,53 @@ float wAmbientOcclusion(vec3 p, vec3 n, WorldValues P, float scale) {
     return clamp(1.0 - 0.33 * occlusion, 0.0, 1.0);
 }
 
+// MARK: - Studio floor
+//
+// A dark floor under the shape, ruled faintly every half unit, lit in a pool
+// that fades into the background, and shaded where the shape stands over it,
+// so the shape sits somewhere instead of floating in the dark. A world may
+// set WORLD_FLOOR_HEIGHT (by default just under its bounding sphere), or
+// define WORLD_NO_FLOOR.
+
+#ifndef WORLD_FLOOR_HEIGHT
+#define WORLD_FLOOR_HEIGHT (-worldBoundRadius(P))
+#endif
+
+vec3 wStudioFloor(vec3 color, vec3 ro, vec3 rd, float surfaceTravel, float cone, WorldValues P) {
+#ifdef WORLD_NO_FLOOR
+    return color;
+#else
+    float floorY = WORLD_FLOOR_HEIGHT;
+    if (rd.y > -1e-4 || ro.y <= floorY) { return color; }
+    float t = (floorY - ro.y) / rd.y;
+    if (t >= surfaceTravel) { return color; }
+    vec3 f = ro + rd * t;
+    float radius = worldBoundRadius(P);
+    float r = length(f.xz) / radius;
+    float pool = exp(-0.42 * r * r);
+    if (pool < 0.004) { return color; }
+
+    // Shade: how close the shape comes above this point, at three heights.
+    float shade = 1.0;
+    for (int i = 0; i < 3; ++i) {
+        float h = radius * (i == 0 ? 0.07 : (i == 1 ? 0.25 : 0.7));
+        float d = wFieldDistance(f + vec3(0.0, h, 0.0), P);
+        if (isfinite(d)) { shade *= 0.30 + 0.70 * smoothstep(0.0, 1.0, saturate(d / h)); }
+    }
+
+    // Fine rules, faded out before they are too fine for the pixels.
+    float px = cone * t / max(0.12, -rd.y);
+    vec2 cell = abs(fract(f.xz * 2.0 + 0.5) - 0.5) * 0.5;
+    float line = 1.0 - smoothstep(0.0, 1.5 * px, min(cell.x, cell.y));
+    line *= 1.0 - smoothstep(0.03, 0.09, px);
+    float graze = pow(1.0 - saturate(-rd.y), 3.0);
+    vec3 ground = vec3(0.050, 0.054, 0.070) * (0.55 + 0.45 * pool) + vec3(0.03, 0.04, 0.06) * graze;
+    ground += vec3(0.035, 0.045, 0.075) * line;
+    ground *= shade;
+    return mix(color, ground, pool);
+#endif
+}
+
 // MARK: - Windowed renderer
 
 vec4 quaternionJuliaFragment(vec4 inPosition, WorldUniforms u) {
@@ -422,6 +469,7 @@ vec4 quaternionJuliaFragment(vec4 inPosition, WorldUniforms u) {
         }
     }
 
+    color = wStudioFloor(color, rayOrigin, rayDirection, surfaceTravel, u.resolutionAndCone.z, P);
     color = wDrawMarkers(color, rayOrigin, rayDirection, lightDirection,
                          surfaceTravel, int(u.budget.w));
     return vec4(wToneMap(color * vignette), 1.0);

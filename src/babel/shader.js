@@ -149,7 +149,7 @@ BabelStyle bStyle(uint seed) {
                    0.30 + 0.40 * bUnit(seed, 17u));
     // Keep the room's palette, with the colour of the underlying limestone,
     // bronze and fired clay showing through the stains and glazes.
-    s.stone = mix(s.stone, vec3(0.42, 0.382, 0.32), 0.53);
+    s.stone = mix(s.stone, vec3(0.36, 0.318, 0.258), 0.58);
     s.floorA = mix(s.floorA, vec3(0.39, 0.33, 0.25), 0.56);
     s.floorB = mix(s.floorB, vec3(0.135, 0.114, 0.093), 0.62);
     s.metal = mix(s.metal, vec3(0.52, 0.254, 0.067), 0.73);
@@ -400,6 +400,36 @@ vec2 bSpineWord(BabelDesign D, int slot, float aa, float bb, float width, float 
     return vec2(bGlyph(D, code, g, D.footprint / cell), band);
 }
 
+// The colour of a binding: the dyes an old library is bound in (oxblood,
+// claret, calf, chestnut, bottle and forest green, navy, prussian blue,
+// ochre, plum, olive, black), each book a little lighter or darker, and
+// cloth a little faded.
+vec3 bBinding(uint bh, bool cloth) {
+    int pick = int(bUnit(bh, 3u) * 13.999);
+    vec3 dye = vec3(0.15, 0.16, 0.17);
+    if (pick == 0) { dye = vec3(0.30, 0.045, 0.035); }
+    if (pick == 1) { dye = vec3(0.20, 0.035, 0.055); }
+    if (pick == 2) { dye = vec3(0.40, 0.20, 0.085); }
+    if (pick == 3) { dye = vec3(0.24, 0.095, 0.04); }
+    if (pick == 4) { dye = vec3(0.035, 0.11, 0.08); }
+    if (pick == 5) { dye = vec3(0.06, 0.15, 0.065); }
+    if (pick == 6) { dye = vec3(0.035, 0.055, 0.15); }
+    if (pick == 7) { dye = vec3(0.04, 0.10, 0.17); }
+    if (pick == 8) { dye = vec3(0.42, 0.28, 0.07); }
+    if (pick == 9) { dye = vec3(0.16, 0.05, 0.13); }
+    if (pick == 10) { dye = vec3(0.19, 0.18, 0.07); }
+    if (pick == 11) { dye = vec3(0.045, 0.04, 0.035); }
+    if (pick == 12) { dye = vec3(0.36, 0.12, 0.045); }
+    // Neighbouring dye lots differ a little in hue as well as in depth.
+    vec3 lot = vec3(bUnit(bh, 4u), bUnit(bh, 12u), bUnit(bh, 13u)) - 0.5;
+    dye *= (0.70 + 0.60 * bUnit(bh, 5u)) * (1.0 + 0.22 * lot);
+    if (cloth) {
+        float grey = dot(dye, vec3(0.3, 0.55, 0.15));
+        dye = mix(dye, vec3(grey), 0.28) * 1.18 + 0.012;
+    }
+    return dye;
+}
+
 // A wall of shelves. u runs left to right as seen from inside the room.
 BabelSurface bShelves(
     float u, float y, int wallIndex, uint seed, BabelStyle style, BabelDesign D, bool here,
@@ -470,12 +500,11 @@ BabelSurface bShelves(
         // Bound in leather, in cloth, or in pale vellum.
         float material = D.plain ? 0.2 : bUnit(bh, 10u);
         bool leather = material < 0.5;
-        bool cloth = material >= 0.5 && material < 0.8;
+        bool cloth = material >= 0.5 && material < 0.86;
         vec3 cover = D.plain
             ? vec3(0.17, 0.09, 0.05)
-            : bHSV(bUnit(bh, 3u), 0.25 + 0.65 * bUnit(bh, 4u),
-                   0.12 + 0.55 * bUnit(bh, 5u) * bUnit(bh, 5u));
-        if (!leather && !cloth) { cover = vec3(0.80, 0.73, 0.56) * (0.60 + 0.30 * bUnit(bh, 11u)); }
+            : bBinding(bh, cloth);
+        if (!leather && !cloth) { cover = vec3(0.50, 0.41, 0.27) * (0.62 + 0.36 * bUnit(bh, 11u)); }
         float bands = D.plain ? 0.6 : bUnit(bh, 6u);
         float label = D.plain ? 0.2 : bUnit(bh, 7u);
         vec3 gold = vec3(0.80, 0.62, 0.26);
@@ -536,14 +565,14 @@ BabelSurface bShelves(
             // or brown ink on vellum.
             vec3 ink = (!leather && !cloth) ? vec3(0.16, 0.10, 0.06) : gold;
             if (label > 0.35 && word.y > 0.5 && aa > 0.10 && aa < 0.90) {
-                albedo = (label > 0.7 ? vec3(0.74, 0.68, 0.54) : cover * 0.45) * (0.55 + 0.45 * curve);
+                albedo = (label > 0.7 ? vec3(0.60, 0.53, 0.38) : cover * 0.45) * (0.55 + 0.45 * curve);
                 ink = label > 0.7 ? vec3(0.10, 0.07, 0.05) : gold;
                 gloss = 0.1;
             }
             albedo = mix(albedo, ink, word.x);
             gloss = mix(gloss, ink.x > 0.5 ? 0.9 : 0.1, word.x);
         } else if (label > 0.35 && bb > 0.50 && bb < 0.78 && aa > 0.12 && aa < 0.88) {
-            vec3 paper = label > 0.7 ? vec3(0.74, 0.68, 0.54) : cover * 0.45;
+            vec3 paper = label > 0.7 ? vec3(0.60, 0.53, 0.38) : cover * 0.45;
             vec3 ink = label > 0.7 ? vec3(0.10, 0.07, 0.05) : gold;
             // The title runs down the spine: a column of small marks.
             float row = (bb - 0.52) / 0.24 * 9.0;

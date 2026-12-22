@@ -520,9 +520,9 @@ vec3 esGear(vec2 p, float w, vec3 ground) {
 vec3 esOak(vec2 uv, float board, float px) {
     float id = esHash(vec3(board, 7.9, 1.3));
     vec2 st = uv + vec2(17.0 * id, 3.1 * id);
-    vec2 knot = (uv - vec2(1.72 + 1.35 * id, 0.17)) * vec2(5.5, 14.0);
+    vec2 knot = (uv - vec2(1.72 + 1.35 * id, 0.17)) * vec2(8.0, 20.0);
     float knotR = dot(knot, knot);
-    float swirl = exp(-0.68 * knotR) * (0.32 + 0.67 * id);
+    float swirl = exp(-0.9 * knotR) * (0.18 + 0.40 * id);
     float bend = esNoise(vec3(st.x * 2.4, st.y * 5.0, board));
     float v = st.y + 0.062 * bend + 0.11 * swirl + 0.013 * sin(st.x * 8.0);
     float grain = esFbm(vec3(st.x * 2.7, v * 86.0, id * 14.0));
@@ -545,7 +545,7 @@ vec3 escherMaterial(int style, vec3 q, vec2 uv, bool trim, bool tread, float px,
         float seam = esSeam(uv.y + 0.05, ES_RUN);
         float edge = abs(abs(q.x - ES_C) - 0.71);
         float inlay = 1.0 - smoothstep(0.003, 0.005 + px, abs(edge - 0.012));
-        gloss = 0.17 + 0.36 * oak.r;
+        gloss = 0.12 + 0.24 * oak.r;
         if (trim) { return oak * vec3(0.56, 0.42, 0.31); }
         oak *= (0.38 + 0.62 * smoothstep(0.0, 0.008 + px, seam));
         return mix(oak, vec3(0.048, 0.017, 0.007), inlay);
@@ -563,11 +563,12 @@ vec3 escherMaterial(int style, vec3 q, vec2 uv, bool trim, bool tread, float px,
         vec2 cell = vec2(abs(q.x - ES_C), (fract((uv.y + (tread ? 0.05 : 0.0)) / height) - 0.5) * height);
         float edge = min(0.8 - cell.x, 0.5 * height - abs(cell.y));
         float rim = 1.0 - smoothstep(0.002, 0.005 + px, abs(edge - 0.029));
+        float recess = 1.0 - smoothstep(0.0, 0.05, edge);
         vec3 brass = mix(vec3(0.48, 0.195, 0.034), vec3(0.035, 0.115, 0.094),
-                           smoothstep(0.48, 0.72, age + 0.12 * rim));
+                           smoothstep(0.55, 0.95, age + 0.55 * recess));
         gloss = 0.88;
         if (trim) { return brass * 1.35; }
-        brass *= (0.5 + age + rim * 1.24) * (0.14 + 0.86 * smoothstep(0.0, 0.02, edge));
+        brass *= (0.78 + 0.45 * age + rim * 1.1) * (0.14 + 0.86 * smoothstep(0.0, 0.02, edge));
         if (tread) {
             // Two inset wheels either side of a fluted, non-slip tread.
             float groove = max(abs(cell.y) - 0.11, cell.x - 0.41);
@@ -638,8 +639,11 @@ vec3 escherPillar(int chart, vec3 q, vec2 uv, float turn, float px, inout float 
         float pipe = abs(esSeam(uv.x, 0.8) - 0.068);
         float copper = 0.24 + 1.55 * exp(-2200.0 * pipe * pipe);
         base = mix(base, gold * copper, 1.0 - smoothstep(0.033, 0.049 + px, pipe));
-        vec2 hub = vec2(esSeam(uv.x - 0.4, 0.8), esSeam(uv.y - 0.8, 1.6));
-        base = esGear(hub / 0.24, px / 0.24, base);
+        float course = floor((uv.y - 0.8) / 1.6 + 0.5);
+        float shift = 0.8 * fmod(abs(course), 2.0);
+        vec2 hub = vec2(esSeam(uv.x - 0.4 - shift, 1.6), esSeam(uv.y - 0.8, 1.6));
+        float size = fmod(abs(course), 3.0) < 0.5 ? 0.26 : 0.17;
+        base = esGear(hub / size, px / size, base);
     }
     vec3 stone = base * (0.56 + 0.26 * block + 0.47 * mottling);
     stone *= 0.46 + 0.54 * smoothstep(0.002, 0.012 + px, joint);
@@ -780,7 +784,9 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
     float facing = saturate(dot(normal, -rd));
     float edge = max(smoothstep(0.38, 1.26, length(fwidth(normal))),
                      smoothstep(4.0, 14.0, fwidth(travel) * facing / px));
-    vec3 fog = mix(vec3(0.015, 0.028, 0.048), vec3(0.14, 0.19, 0.24),
+    // Pale, slightly blue air: far flights fade into it, so the layers of
+    // the space read one behind another, as in a print.
+    vec3 fog = mix(vec3(0.06, 0.08, 0.11), vec3(0.29, 0.33, 0.38),
                      saturate(1.0 - dot(screen, screen) * 0.5));
     vec3 color = fog;
     float grid = 0.0;
@@ -875,7 +881,7 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
             shadow = smoothstep(0.0, 1.0, saturate(shadow));
         }
         color = esLight(albedo, gloss, normal, rd, lightDirection, shadow, occlusion);
-        color = mix(fog, color, exp(-travel * 0.043));
+        color = mix(fog, color, exp(-travel * 0.052));
         if (realm == 1) {
             float value = sqrt(dot(albedo, vec3(0.26, 0.62, 0.12)));
             paperTone = 0.39 * value + 0.17 * abs(normal.y) + 0.09 * facing

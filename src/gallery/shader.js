@@ -149,7 +149,7 @@ BabelStyle bStyle(uint seed) {
                    0.30 + 0.40 * bUnit(seed, 17u));
     // Keep the room's palette, with the colour of the underlying limestone,
     // bronze and fired clay showing through the stains and glazes.
-    s.stone = mix(s.stone, vec3(0.42, 0.382, 0.32), 0.53);
+    s.stone = mix(s.stone, vec3(0.36, 0.318, 0.258), 0.58);
     s.floorA = mix(s.floorA, vec3(0.39, 0.33, 0.25), 0.56);
     s.floorB = mix(s.floorB, vec3(0.135, 0.114, 0.093), 0.62);
     s.metal = mix(s.metal, vec3(0.52, 0.254, 0.067), 0.73);
