@@ -18,7 +18,7 @@ import { compileProgram, manageGraphics } from '../src/graphics.js';
 import { RenderQuality, sceneURL } from '../src/site.js';
 
 const root = new URL('../', import.meta.url);
-const worlds = ['menger', 'hyperbolic-plane', 'hyperbolic-space', 'recursive-room', 'escher', 'four-d', 'quaternion-julia', 'topology', 'eversion', 'attractors', 'mandelbrot', 'flatland', 'logistic', 'newton', 'henon', 'chaos-game', 'pendulum', 'penrose', 'knots', 'spherical-space', 'geodesics', 'lorentz', 'apollonian'];
+const worlds = ['menger', 'hyperbolic-plane', 'hyperbolic-space', 'recursive-room', 'escher', 'four-d', 'quaternion-julia', 'topology', 'eversion', 'attractors', 'mandelbrot', 'flatland', 'logistic', 'newton', 'henon', 'chaos-game', 'pendulum', 'penrose', 'knots', 'spherical-space', 'geodesics', 'lorentz', 'apollonian', 'powers-of-ten', 'black-hole', 'hopf', 'gyroid', 'impossible', 'life-tower', 'sphere-packing'];
 
 for (const name of worlds) {
   test(`${name}: defaults and every tour frame are finite and round-trip`, async () => {
@@ -256,4 +256,51 @@ test('The library says how many 2D worlds there are, and every card has its pict
   assert.equal(Number(index.match(/(\d+) worlds inside/)[1]), cards.length);
   const all = cards.concat([...index.matchAll(/<a class="card" href="([a-z0-9-]+)\.html">/g)].map(match => match[1]));
   for (const world of all) { await access(new URL(`thumbs/${world}.jpg`, root)); }
+});
+
+test('every world has further reading, with a title, a note and an address', async () => {
+  const { REFERENCES } = await import('../src/references.js');
+  for (const name of [...worlds, 'mandelbulb', 'babel', 'gallery', 'newton-lab', 'hyperbolic-plane']) {
+    const links = REFERENCES[name];
+    assert.ok(links?.length >= 2, name);
+    assert.equal(new Set(links.map(link => link[2])).size, links.length, name);
+    for (const [title, note, address] of links) {
+      assert.ok(title && note, name);
+      assert.match(new URL(address).protocol, /^https?:$/);
+    }
+  }
+});
+
+test('powers of ten: the pace is a factor in so many seconds, and the ends hold', async () => {
+  const { world } = await import('../src/worlds/powers-of-ten.js');
+  const value = title => world.controlGroups.flatMap(group => group.controls).find(control => control.title === title).index;
+  const set = (state, title, number) => { state.values[value(title)] = number; };
+  for (const [choice, factor] of [[0, 1.2], [1, 2], [2, 10], [3, 20], [4, 100]]) {
+    const state = copyState(world.defaults);
+    set(state, 'Journey', 2);
+    set(state, 'Times larger', choice);
+    const before = state.cameraDistance;
+    for (let i = 0; i < 100; i++) { assert.ok(world.advance(state, 0.1)); }
+    assert.ok(Math.abs(state.cameraDistance / before / factor - 1) < 1e-9, `${factor} times in ten seconds`);
+  }
+  // It stops where it was told to, or turns round there.
+  for (const back of [0, 1]) {
+    const state = copyState(world.defaults);
+    set(state, 'Journey', 1);
+    set(state, 'Come as close as', -3);
+    set(state, 'Turn back at the ends', back);
+    for (let i = 0; i < 1000 && Math.round(state.values[value('Journey')]) === 1; i++) { world.advance(state, 0.1); }
+    assert.ok(Math.abs(state.cameraDistance - 1e-3) < 1e-12);
+    assert.equal(state.values[value('Journey')], back ? 2 : 0);
+  }
+  // Every journey names a scene and gives finite numbers at every width.
+  for (let subject = 0; subject < 6; subject++) {
+    const state = copyState(world.defaults);
+    set(state, 'At the middle', subject);
+    for (let power = -16.4; power < 27; power += 0.05) {
+      state.cameraDistance = 10 ** power;
+      assert.ok(world.shaderValues(state).every(Number.isFinite));
+      assert.doesNotMatch(world.labels(state, { width: 800, height: 600, verticalShift: 0 })[1].text, /undefined|NaN/);
+    }
+  }
 });

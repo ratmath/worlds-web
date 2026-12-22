@@ -1,3 +1,5 @@
+import { REFERENCES } from './references.js';
+
 // Small, shared browser affordances. The pages still need no build step.
 export const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
@@ -90,6 +92,35 @@ function readBookmarks() {
   } catch { return []; }
 }
 
+/** The world a page shows: the name of its file. */
+const pageName = () => location.pathname.split('/').pop().replace(/\.html$/, '');
+
+/** Where to read on about a world: a heading and a list of links. */
+function furtherReading(world) {
+  const links = REFERENCES[world];
+  if (!links) { return null; }
+  const box = document.createElement('section');
+  box.className = 'reading';
+  const title = document.createElement('h3');
+  title.textContent = 'Further reading';
+  const list = document.createElement('ul');
+  for (const [name, note, address] of links) {
+    const item = document.createElement('li');
+    const anchor = document.createElement('a');
+    anchor.href = address;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener';
+    anchor.textContent = name;
+    const about = document.createElement('span');
+    about.className = 'caption';
+    about.textContent = note;
+    item.append(anchor, about);
+    list.append(item);
+  }
+  box.append(title, list);
+  return box;
+}
+
 export function mountTools(parent, { link, quality, invalidate = () => {} } = {}) {
   const box = document.createElement('section');
   box.className = 'site-tools';
@@ -159,5 +190,8 @@ export function mountTools(parent, { link, quality, invalidate = () => {} } = {}
     select.addEventListener('change', () => { quality.mode = select.value; quality.lastFrame = null; invalidate(); });
     label.append(select); box.append(label);
   }
-  box.append(status); parent.append(box);
+  box.append(status);
+  const reading = furtherReading(pageName());
+  if (reading) { parent.append(reading); }
+  parent.append(box);
 }

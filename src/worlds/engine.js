@@ -171,12 +171,12 @@ export const Format = {
   /** A magnification for a label: 3.4×, 12,400×, 1.2 × 10¹². */
   zoom(value) {
     if (!(Number.isFinite(value) && value > 0)) { return '∞'; }
-    if (value < 100) { return value.toFixed(1) + '×'; }
-    if (value < 1e6) { return Math.round(value).toLocaleString('en-US') + '×'; }
+    if (value >= 0.1 && value < 100) { return value.toFixed(1) + '×'; }
+    if (value >= 100 && value < 1e6) { return Math.round(value).toLocaleString('en-US') + '×'; }
     let power = Math.floor(Math.log10(value));
     let lead = value / 10 ** power;
     if (lead >= 9.95) { lead = 1; power += 1; }
-    return `${lead.toFixed(1)} × 10${String(power).replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d])}`;
+    return `${lead.toFixed(1)} × 10${String(power).replace('-', '⁻').replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d])}`;
   },
   degrees: (radians, digits = 2) => Format.fixed(radians * 180 / Math.PI, digits) + '°',
   vector: (v, digits = 3) => `(${v.map(c => Format.number(c, digits)).join(', ')})`,
@@ -2040,7 +2040,9 @@ export function start(world) {
   changed();
   new ResizeObserver(layout).observe(canvas);
 
-  const isPlaying = () => !!world.playback && state.values[world.playback.play] > 0.5;
+  // True while a world carries itself along: its picture is moving then.
+  let walking = false;
+  const isPlaying = () => walking || (!!world.playback && state.values[world.playback.play] > 0.5);
   let previousFrame = null;
   let behind = false;
   canvas.addEventListener('webglcontextlost', () => { animation = null; interactions.clear(); pointers.clear(); pinch = null; previousFrame = null; refreshTransport(); });
@@ -2061,7 +2063,10 @@ export function start(world) {
     coast(dt);
     walkHeld(now, dt);
     // A world may walk on by itself, as after a tap in the Escher stairs.
-    if (world.advance && tourIndex === null && world.advance(state, dt)) { changed(); }
+    // Some go on between the animations of a tour as well.
+    const free = tourIndex === null || (world.advanceInTours && animation === null);
+    walking = !!world.advance && free && world.advance(state, dt);
+    if (walking) { changed(); }
     // A picture that takes more work than one frame allows catches up here.
     if (world.catchUp?.(state)) { changed(); behind = true; } else if (behind) { behind = false; changed(); }
     if (advancePlayback(state, world.playback, dt)) { dirty = true; scheduleURL(); }

@@ -193,6 +193,7 @@ test('the Mandelbrot explorer follows a tapped number and works a step out', asy
 
 // Every world with an explorer: it opens, gives a verdict, and closes.
 for (const world of ['logistic', 'newton', 'newton-lab', 'henon', 'chaos-game', 'pendulum', 'penrose', 'apollonian', 'flatland',
+  'powers-of-ten', 'black-hole', 'hopf', 'gyroid', 'impossible', 'life-tower', 'sphere-packing',
   'menger', 'attractors', 'recursive-room', 'lorentz', 'knots', 'geodesics', 'spherical-space', 'escher', 'topology', 'eversion',
   'four-d', 'quaternion-julia', 'hyperbolic-plane', 'hyperbolic-space']) {
   test(`${world}: the explorer opens with a verdict and closes`, async ({ page }) => {
@@ -227,3 +228,15 @@ for (const world of ['menger', 'attractors', 'spherical-space', 'hyperbolic-spac
     expect(errors).toEqual([]);
   });
 }
+
+test('powers of ten goes in by itself, and further reading opens elsewhere', async ({ page }) => {
+  await page.goto('/powers-of-ten.html'); await ready(page);
+  await page.locator('#tourCard').getByRole('button', { name: 'Explore on my own' }).click();
+  const width = () => page.locator('#controls').getByText('Width of the view').locator('..').textContent();
+  const before = await width();
+  await page.getByRole('combobox', { name: 'Journey', exact: true }).selectOption('1');
+  await expect.poll(width, { timeout: 15000 }).not.toBe(before);
+  const link = page.locator('.reading a').first();
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('href', /^https:/);
+});

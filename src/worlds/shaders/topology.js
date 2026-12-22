@@ -548,7 +548,13 @@ vec4 topologyFragment(vec4 inPosition, WorldUniforms u) {
     color = wStudioFloor(color, rayOrigin, rayDirection, surfaceTravel, u.resolutionAndCone.z, P);
     color = wDrawMarkers(color, rayOrigin, rayDirection, lightDirection,
                          surfaceTravel, int(u.budget.w));
-    return vec4(wToneMap(color * vignette), 1.0);
+    color *= vignette;
+    #ifdef WORLD_INSET
+    float aspect = u.resolutionAndCone.x / u.resolutionAndCone.y;
+    color = WORLD_INSET(color, screen * vec2(max(aspect, 1.0), max(1.0 / aspect, 1.0)),
+                        vec2(max(aspect, 1.0), max(1.0 / aspect, 1.0)), yaw, pitch, palette, P);
+    #endif
+    return vec4(wToneMap(color), 1.0);
 }
 
 

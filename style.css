@@ -246,6 +246,10 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 .worked { display: flex; justify-content: space-between; gap: 8px; font-size: 0.78rem; }
 .worked.strong { font-weight: 600; }
 
+.reading { display: flex; flex-direction: column; gap: 8px; }
+.reading ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.reading a { display: block; font-size: 0.9rem; }
+.reading span { display: block; }
 .site-tools .row { flex-wrap: wrap; }
 .site-tools button { flex: 1; white-space: nowrap; }
 .site-tools input { width: 100%; }

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#010103">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="RatMath Worlds: Impossible objects">
+  <meta property="og:description" content="A triangle with three right angles, a staircase that climbs for ever and arrives where it began, a crate whose far post stands in front. Each is a real, solid thing here. Walk round it, and find the one spot from which it looks impossible.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <title>RatMath Worlds: Impossible objects</title>
+  <meta name="description" content="A triangle with three right angles, a staircase that climbs for ever and arrives where it began, a crate whose far post stands in front. Each is a real, solid thing here. Walk round it, and find the one spot from which it looks impossible.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="worlds.css">
+</head>
+<body>
+  <noscript><p id="error">RatMath Worlds needs JavaScript and WebGL 2.</p></noscript>
+  <script type="module">
+    import { start } from './src/worlds/engine.js';
+    import { world } from './src/worlds/impossible.js';
+    start(world);
+  </script>
+</body>
+</html>

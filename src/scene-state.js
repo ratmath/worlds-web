@@ -46,8 +46,11 @@ export function worldSceneText(state, world) {
     if (round(values[i]) !== round(d.values[i])) { last = i; }
   }
   if (last >= 0) { parts.push('v=' + values.slice(0, last + 1).map(round).join(',')); }
-  const camera = [state.yaw, state.pitch, state.cameraDistance].map(round).join(',');
-  if (camera !== [d.yaw, d.pitch, d.cameraDistance].map(round).join(',')) { parts.push('c=' + camera); }
+  // A distance smaller than those digits reach is written by its size instead.
+  const far = value => (Math.abs(value) > 1e-3 && Math.abs(value) < 1e9 ? round(value) : Number(value.toPrecision(6)).toString().replace('+', ''));
+  const place = s => [round(s.yaw), round(s.pitch), far(s.cameraDistance)].join(',');
+  const camera = place(state);
+  if (camera !== place(d)) { parts.push('c=' + camera); }
   const focus = state.focus.map(round).join(',');
   if (focus !== d.focus.map(round).join(',')) { parts.push('f=' + focus); }
   if (state.palette !== d.palette) { parts.push('p=' + state.palette); }

@@ -220,6 +220,20 @@ gallery.html#=xy*4*s:0,0,9
 | `lorentz.html` | Near the speed of light | `src/worlds/lorentz.js` | `Worlds/Relativity/LorentzWorld.swift` |
 | `geodesics.html` | Geodesics | `src/worlds/geodesics.js` | `Worlds/Geodesics/GeodesicWorld.swift` |
 | `knots.html` | Knots | `src/worlds/knots.js` | `Worlds/Knots/KnotWorld.swift` |
+| `powers-of-ten.html` | Powers of ten | `src/worlds/powers-of-ten.js` | `Worlds/Zoom/PowersOfTenWorld.swift` |
+| `black-hole.html` | Black hole | `src/worlds/black-hole.js` | `Worlds/Relativity/BlackHoleWorld.swift` |
+| `hopf.html` | Hopf fibration | `src/worlds/hopf.js` | `Worlds/Spherical/HopfWorld.swift` |
+| `gyroid.html` | Soap films and the gyroid | `src/worlds/gyroid.js` | `Worlds/Topology/GyroidWorld.swift` |
+| `impossible.html` | Impossible objects | `src/worlds/impossible.js` | `Worlds/Escher/ImpossibleWorld.swift` |
+| `life-tower.html` | Game of Life tower | `src/worlds/life-tower.js` | `Worlds/Dynamics/LifeTowerWorld.swift` |
+| `sphere-packing.html` | Sphere packing | `src/worlds/sphere-packing.js` | `Worlds/Recursive/SpherePackingWorld.swift` |
+
+A world that moves by itself (the zoom, the tower being built) has an
+`advance(state, seconds)` that takes it on and says whether it moved.
+
+The **Further reading** at the foot of every world's controls comes from
+`src/references.js`, which `shared/make-references.py` in the supervisor
+repository writes for the web and the app from one list.
 
 The library's **2D worlds** card opens a second shelf, `flat.html`, of flat pictures
 that are dragged to pan, scrolled or pinched to zoom about the pointer, and
