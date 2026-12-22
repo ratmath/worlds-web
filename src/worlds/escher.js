@@ -418,7 +418,8 @@ const tour = [
 
       We walk through, and are rolled half-way over as we go. We arrive
       standing on the underside of the landing we just left. Down is
-      now the other way.`,
+      now the other way, and the picture has turned to ink on paper:
+      each of the six realms is drawn in a style of its own.`,
     tryIt: 'Tap a door to walk through it',
     explore: 'The explorer writes this door\'s turn as a matrix.',
     build: base => passage(at(base, 4), 0.6, -0.1),
@@ -487,7 +488,9 @@ const tour = [
       A ray leaves your eye for each pixel. If it passes through a
       door, it is moved to the partner door and turned exactly as you
       would be, so what you see through a door is where you will
-      arrive.`,
+      arrive. It also takes on the style of the realm it comes out in,
+      which is why a door can show an ink drawing or a blueprint from
+      a room of varnished wood.`,
     build: base => [keyframe(at(base, 3, 0.6, 0.0), 4.0)],
   },
   {

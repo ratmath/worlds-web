@@ -99,6 +99,21 @@ vec3 wCosinePalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
     return a + b * cos(6.2831853 * (c * t + d));
 }
 
+// A wheel of six enamel colours (ink blue, teal, sea green, gold, coral and
+// plum) for pictures that colour things by a count. Linear light.
+vec3 wEnamel(float turn) {
+    float h = (turn - floor(turn)) * 6.0;
+    vec3 ink = vec3(0.045, 0.13, 0.40);
+    vec3 teal = vec3(0.03, 0.34, 0.40);
+    vec3 sea = vec3(0.14, 0.50, 0.33);
+    vec3 gold = vec3(0.88, 0.55, 0.13);
+    vec3 coral = vec3(0.82, 0.22, 0.12);
+    vec3 plum = vec3(0.38, 0.09, 0.34);
+    vec3 from = h < 1.0 ? ink : (h < 2.0 ? teal : (h < 3.0 ? sea : (h < 4.0 ? gold : (h < 5.0 ? coral : plum))));
+    vec3 to = h < 1.0 ? teal : (h < 2.0 ? sea : (h < 3.0 ? gold : (h < 4.0 ? coral : (h < 5.0 ? plum : ink))));
+    return mix(from, to, smoothstep(0.0, 1.0, h - floor(h)));
+}
+
 vec2 wBoundingSphere(vec3 origin, vec3 direction, float radius) {
     float projected = dot(origin, direction);
     float discriminant = projected * projected - (dot(origin, origin) - radius * radius);
@@ -285,6 +300,23 @@ vec3 worldAlbedo(vec3 p, WorldSample s, int palette, WorldValues P) {
     return color;
 }
 
+// Holes narrower than about two pixels are closed, the last level shrinking
+// smoothly as it goes, so that far and slanting walls do not shimmer. The
+// width of a pixel is taken where the ray enters the cube; from inside the
+// sponge nothing is dropped.
+WorldValues mengerDetail(WorldValues P, vec3 ro, vec3 rd, float pixelAngle) {
+    vec3 way = vec3(rd.x < 0.0 ? -1.0 : 1.0, rd.y < 0.0 ? -1.0 : 1.0, rd.z < 0.0 ? -1.0 : 1.0);
+    vec3 speed = max(abs(rd), vec3(1e-5));
+    vec3 t = (-way - ro) * way / speed;
+    float entry = max(t.x, max(t.y, t.z));
+    if (entry <= 0.0) { return P; }
+    float slant = entry == t.x ? speed.x : (entry == t.y ? speed.y : speed.z);
+    float pixel = pixelAngle * entry / max(slant, 0.12);
+    P.v[0].x = min(P.v[0].x, max(1.0, log(0.9 / max(pixel, 1e-7)) / log(3.0)));
+    return P;
+}
+
+#define WORLD_DETAIL mengerDetail
 #define WORLD_STEP_SCALE 0.95
 #define WORLD_EDGE_SHADE
 // The sponge stands on the floor.
@@ -416,6 +448,10 @@ vec4 mengerFragment(vec4 inPosition, WorldUniforms u) {
     if (bounds.y > 0.0) {
         float travel = max(bounds.x, 0.0);
         float maximumTravel = bounds.y;
+        #ifdef WORLD_DETAIL
+        P = WORLD_DETAIL(P, rayOrigin, rayDirection,
+                         0.873 / min(u.resolutionAndCone.x, u.resolutionAndCone.y));
+        #endif
         float cone = u.resolutionAndCone.z;
         WorldSample smp;
         bool hit = false;

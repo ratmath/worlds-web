@@ -99,6 +99,21 @@ vec3 wCosinePalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
     return a + b * cos(6.2831853 * (c * t + d));
 }
 
+// A wheel of six enamel colours (ink blue, teal, sea green, gold, coral and
+// plum) for pictures that colour things by a count. Linear light.
+vec3 wEnamel(float turn) {
+    float h = (turn - floor(turn)) * 6.0;
+    vec3 ink = vec3(0.045, 0.13, 0.40);
+    vec3 teal = vec3(0.03, 0.34, 0.40);
+    vec3 sea = vec3(0.14, 0.50, 0.33);
+    vec3 gold = vec3(0.88, 0.55, 0.13);
+    vec3 coral = vec3(0.82, 0.22, 0.12);
+    vec3 plum = vec3(0.38, 0.09, 0.34);
+    vec3 from = h < 1.0 ? ink : (h < 2.0 ? teal : (h < 3.0 ? sea : (h < 4.0 ? gold : (h < 5.0 ? coral : plum))));
+    vec3 to = h < 1.0 ? teal : (h < 2.0 ? sea : (h < 3.0 ? gold : (h < 4.0 ? coral : (h < 5.0 ? plum : ink))));
+    return mix(from, to, smoothstep(0.0, 1.0, h - floor(h)));
+}
+
 vec2 wBoundingSphere(vec3 origin, vec3 direction, float radius) {
     float projected = dot(origin, direction);
     float discriminant = projected * projected - (dot(origin, origin) - radius * radius);
@@ -620,7 +635,7 @@ vec3 escherMaterial(int style, vec3 q, vec2 uv, bool trim, bool tread, float px,
 
 // Ashlar, bronze and glazed stone. Keep the original course of discs or
 // diamonds half-way up each turn, and the stripe at its foot.
-vec3 escherPillar(int chart, vec3 q, vec2 uv, float turn, float px, inout float gloss) {
+vec3 escherPillar(int chart, vec3 q, vec2 uv, float turn, float px, bool windows, inout float gloss) {
     float band = abs(esSeam(q.y, ES_H) - 0.5 * ES_H);
     float row = floor(uv.y / 0.4);
     float x = uv.x + 0.4 * fmod(abs(row), 2.0);
@@ -643,7 +658,7 @@ vec3 escherPillar(int chart, vec3 q, vec2 uv, float turn, float px, inout float 
         float shift = 0.8 * fmod(abs(course), 2.0);
         vec2 hub = vec2(esSeam(uv.x - 0.4 - shift, 1.6), esSeam(uv.y - 0.8, 1.6));
         float size = fmod(abs(course), 3.0) < 0.5 ? 0.26 : 0.17;
-        base = esGear(hub / size, px / size, base);
+        if (!windows) { base = esGear(hub / size, px / size, base); }
     }
     vec3 stone = base * (0.56 + 0.26 * block + 0.47 * mottling);
     stone *= 0.46 + 0.54 * smoothstep(0.002, 0.012 + px, joint);
@@ -655,6 +670,18 @@ vec3 escherPillar(int chart, vec3 q, vec2 uv, float turn, float px, inout float 
     vec3 color = mix(stone, frieze * (0.74 + 0.4 * mottling), 1.0 - smoothstep(0.52, 0.55, band));
     float trim = min(abs(band - 0.56), 0.5 * ES_H - band);
     return mix(color, enamel * 0.6, 1.0 - smoothstep(0.048, 0.054 + px, trim));
+}
+
+// Three leaded windows on two of a pillar's four faces, hung half-way
+// between one turn of the stairs and the next. They are rounded at both
+// ends, so they are the right way up from either face of the stairs.
+// Returns the distance to the glass, negative on it.
+float escherWindow(vec2 uv, float middle, inout vec2 pane) {
+    float x = uv.x - 0.8 * clamp(round(uv.x / 0.8), -1.0, 1.0);
+    float y = uv.y - middle;
+    y -= ES_H * round(y / ES_H);
+    pane = vec2(x, y);
+    return length(vec2(x, max(abs(y) - 0.38, 0.0))) - 0.19;
 }
 
 // Light from long windows on both sides of the space. The broad lobe
@@ -797,12 +824,31 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
         vec3 nc = escherDirectionToChart(normal, chart);
         float gloss = 0.1;
         vec3 albedo;
+        vec3 glow = vec3(0.0);
         vec2 surface;
         float footprint = px / max(0.22, facing);
 
         if (hit.kind > 2.5 && hit.kind < 3.5) {
             surface = abs(nc.x) > abs(nc.z) ? qc.zy : qc.xy;
-            albedo = escherPillar(chart, qc, surface, hit.turn, footprint, gloss);
+            bool windows = min(nc.x, nc.z) < -0.7;
+            albedo = escherPillar(chart, qc, surface, hit.turn, footprint, windows, gloss);
+            if (windows) {
+                vec2 pane;
+                float d = escherWindow(surface, nc.x < -0.7 ? -0.8 : 0.8, pane);
+                vec2 lead = vec2(pane.x + pane.y, pane.x - pane.y);
+                float came = min(esSeam(lead.x, 0.11), esSeam(lead.y, 0.11));
+                float tint = esHash(vec3(round(lead / 0.11), 3.7) + round(surface.x / 0.8));
+                float glass = 1.0 - smoothstep(-0.5 * footprint, 0.5 * footprint, d);
+                float open = glass * smoothstep(0.004, 0.010 + footprint, came);
+                vec3 light = mix(vec3(1.0, 0.36, 0.07), vec3(1.0, 0.58, 0.20), tint);
+                albedo = mix(albedo, vec3(0.62, 0.53, 0.40), 1.0 - smoothstep(0.050, 0.056 + footprint, abs(d)));
+                albedo = mix(albedo, mix(vec3(0.02), realm == 1 ? vec3(0.9) : vec3(0.12, 0.07, 0.03), open), glass);
+                edge = max(edge, 1.0 - smoothstep(0.003, 0.010 + px, min(abs(d), abs(d - 0.055))));
+                gloss = mix(gloss, 0.08, glass);
+                // The lamps behind the glass, and what they throw on the stone.
+                glow = light * (open * (0.58 + 0.50 * tint) * smoothstep(0.0, 0.10, 0.03 - d)
+                                + 0.10 * (1.0 - glass) * exp(-7.0 * max(d, 0.0)));
+            }
         } else {
             int door = int(hit.door + 0.5);
             float turns;
@@ -880,7 +926,7 @@ vec4 escherFragment(vec4 inPosition, WorldUniforms u) {
             }
             shadow = smoothstep(0.0, 1.0, saturate(shadow));
         }
-        color = esLight(albedo, gloss, normal, rd, lightDirection, shadow, occlusion);
+        color = esLight(albedo, gloss, normal, rd, lightDirection, shadow, occlusion) + glow;
         color = mix(fog, color, exp(-travel * 0.052));
         if (realm == 1) {
             float value = sqrt(dot(albedo, vec3(0.26, 0.62, 0.12)));

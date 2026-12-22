@@ -99,6 +99,21 @@ vec3 wCosinePalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
     return a + b * cos(6.2831853 * (c * t + d));
 }
 
+// A wheel of six enamel colours (ink blue, teal, sea green, gold, coral and
+// plum) for pictures that colour things by a count. Linear light.
+vec3 wEnamel(float turn) {
+    float h = (turn - floor(turn)) * 6.0;
+    vec3 ink = vec3(0.045, 0.13, 0.40);
+    vec3 teal = vec3(0.03, 0.34, 0.40);
+    vec3 sea = vec3(0.14, 0.50, 0.33);
+    vec3 gold = vec3(0.88, 0.55, 0.13);
+    vec3 coral = vec3(0.82, 0.22, 0.12);
+    vec3 plum = vec3(0.38, 0.09, 0.34);
+    vec3 from = h < 1.0 ? ink : (h < 2.0 ? teal : (h < 3.0 ? sea : (h < 4.0 ? gold : (h < 5.0 ? coral : plum))));
+    vec3 to = h < 1.0 ? teal : (h < 2.0 ? sea : (h < 3.0 ? gold : (h < 4.0 ? coral : (h < 5.0 ? plum : ink))));
+    return mix(from, to, smoothstep(0.0, 1.0, h - floor(h)));
+}
+
 vec2 wBoundingSphere(vec3 origin, vec3 direction, float radius) {
     float projected = dot(origin, direction);
     float discriminant = projected * projected - (dot(origin, origin) - radius * radius);
@@ -253,8 +268,7 @@ vec3 hyperTileColor(int palette, int reflections, int crossings, vec2 z) {
         return vec3(0.88, 0.86, 0.80) * (odd ? 0.94 : 1.0);
     }
     // Rings: one hue per number of edges crossed on the way to the centre.
-    vec3 base = wCosinePalette(float(crossings) * 0.085 + 0.58, vec3(0.52), vec3(0.40),
-                                 vec3(1.0), vec3(0.0, 0.33, 0.67));
+    vec3 base = wEnamel(float(crossings) * 0.115 + 0.24);
     return base * (odd ? 0.82 : 1.0);
 }
 
@@ -321,6 +335,8 @@ vec3 hyperSample(
     vec2 d = z - tiling.edgeCenter;
     float toEdge = asinh(max(dot(d, d) - tiling.edgeRadius * tiling.edgeRadius, 0.0)
                          / (tiling.edgeRadius * conformal));
+    // Glazed tiles: a little darker where they curve down to the grout.
+    color *= 0.72 + 0.38 * smoothstep(0.0, 0.30, toEdge);
     float edgeWidth = 0.024;
     float truePixel = pixelInDisk / scale; // one pixel, in true length
     float edge = smoothstep(edgeWidth + truePixel, edgeWidth, toEdge);

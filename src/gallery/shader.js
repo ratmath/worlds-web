@@ -933,6 +933,35 @@ BabelSurface bCasing(vec2 uv, vec3 n, BabelStyle s, float doorH) {
     return frame;
 }
 
+// A woven runner round the shaft: side is the distance from its nearer
+// edge, along the distance along the wall it lies by.
+vec3 bCarpet(float side, float along, float width, uint seed, float px) {
+    float pick = bUnit(seed, 21u);
+    vec3 field = pick < 0.34 ? vec3(0.20, 0.028, 0.026)
+        : (pick < 0.67 ? vec3(0.022, 0.050, 0.125) : vec3(0.022, 0.090, 0.060));
+    vec3 cream = vec3(0.46, 0.35, 0.19);
+    float middle = 0.5 * width - side;
+    // Lozenges in a chain down the middle, and small ones between them.
+    vec2 q = vec2(along - 0.44 * round(along / 0.44), middle);
+    float lozenge = abs(q.x) + abs(q.y) * 0.9;
+    vec2 r = vec2(along - 0.22 - 0.44 * round((along - 0.22) / 0.44), middle);
+    float bud = length(vec2(r.x, abs(r.y) - 0.13));
+    float soft = 0.004 + px;
+    float motif = 1.0 - smoothstep(0.006, 0.006 + soft, abs(lozenge - 0.17));
+    motif = max(motif, 1.0 - smoothstep(0.075, 0.075 + soft, lozenge));
+    motif = max(motif, 1.0 - smoothstep(0.028, 0.028 + soft, bud));
+    // A dark border between two pale lines, with a row of dots in it.
+    float border = 1.0 - smoothstep(0.125, 0.125 + soft, side);
+    vec2 dot2 = vec2(along - 0.11 * round(along / 0.11), side - 0.072);
+    vec3 wool = mix(field, cream, motif * 0.85);
+    wool = mix(wool, field * 0.32, border);
+    wool = mix(wool, cream, border * (1.0 - smoothstep(0.014, 0.014 + soft, length(dot2))));
+    wool = mix(wool, cream, 1.0 - smoothstep(0.006, 0.006 + soft, min(abs(side - 0.018), abs(side - 0.125))));
+    // The pile, worn a little where people walk.
+    float worn = bFbm(vec2(along, side) * 2.3 + 11.0);
+    return wool * (0.78 + 0.30 * worn + 0.20 * (bNoise(vec2(along, side) * 130.0) - 0.5) * clamp(1.0 - px / 0.006, 0.0, 1.0));
+}
+
 void main() {
     // The shorter side of the view spans -1...1, y up.
     vec2 screen = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
@@ -1141,14 +1170,54 @@ void main() {
                     ao = bOpenness(wallDistance, 0.56) * (0.34 + 0.66 * bOpenness(shaft, 0.38)) * (1.0 - railShadow);
                     float sheen = pow(1.0 - abs(rd.y), 3.0) * (0.12 + 0.08 * grain.x);
                     surface.glow = style.lamp * (sheen * ao + 0.068 * inlay);
+                    float carpet = border - 0.36;
+                    if (carpet > 0.0) {
+                        // Which side of the room this is, and how far along it.
+                        float most = -1e9;
+                        float along = 0.0;
+                        for (int i = 0; i < D.n; ++i) {
+                            float a = wallTurn * float(i);
+                            float out1 = dot(p.xz, vec2(cos(a), sin(a)));
+                            if (out1 > most) { most = out1; along = dot(p.xz, vec2(-sin(a), cos(a))); }
+                        }
+                        surface.albedo = bCarpet(carpet, along, D.ap - D.sa - 0.72, seed, pixelAngle * travelled);
+                        surface.normal = vec3(0.0, 1.0, 0.0);
+                        surface.gloss = 0.0;
+                        surface.glow = vec3(0.0);
+                    }
                 } else {
                     float border = min(wallDistance, -bShaftInside(p.xz, D));
                     float radius = min(length(p.xz - lampA.xz), length(p.xz - lampB.xz));
                     float trim = min(abs(border - 0.24), abs(radius - 0.32));
                     float lip = bLip(trim, 0.031, pixelAngle * travelled);
                     surface.albedo = style.stone * (0.92 + 0.16 * bFbm(p.xz * 4.0) - 0.54 * lip);
+                    // Ribs run from the corners of the shaft to the corners of the
+                    // room, and the panels between them are painted, with gilt stars.
+                    float rib = 1e9;
+                    for (int i = 0; i < D.n; ++i) {
+                        float a = wallTurn * (float(i) + 0.5);
+                        vec2 dir = vec2(cos(a), sin(a));
+                        if (dot(p.xz, dir) > 0.0) { rib = min(rib, abs(dot(p.xz, vec2(-dir.y, dir.x)))); }
+                    }
+                    float px = pixelAngle * travelled;
+                    float panel = min(border - 0.30, min(rib - 0.13, radius - 0.40));
+                    float pick = bUnit(seed, 22u);
+                    vec3 paint = pick < 0.4 ? vec3(0.050, 0.105, 0.175)
+                        : (pick < 0.7 ? vec3(0.060, 0.135, 0.115) : vec3(0.170, 0.060, 0.050));
+                    vec2 at = p.xz / 0.24;
+                    vec2 cell = floor(at);
+                    uint star = uint(int(cell.x) + 4096) * 7919u ^ uint(int(cell.y) + 4096) * 104729u ^ seed;
+                    vec2 off2 = (at - cell - vec2(0.25 + 0.5 * bUnit(star, 1u), 0.25 + 0.5 * bUnit(star, 2u))) * 0.24;
+                    float arms = min(abs(off2.x) + 5.0 * abs(off2.y), abs(off2.y) + 5.0 * abs(off2.x));
+                    float gilt = (1.0 - smoothstep(0.022, 0.024 + px, arms)) * step(0.35, bUnit(star, 3u));
+                    float painted = smoothstep(0.0, 0.004 + px, panel);
+                    surface.albedo = mix(surface.albedo, paint * (0.85 + 0.35 * bFbm(p.xz * 3.0)), painted);
+                    lip = max(lip, bLip(panel, 0.014, px));
+                    surface.albedo = mix(surface.albedo, style.metal, max(gilt * painted, bLip(panel, 0.014, px)));
+                    if (rib < 0.055 && border > 0.15) { surface.albedo = bTimber(p.xz, style) * 0.6; }
+                    surface.glow = vec3(0.0);
                     if (border < 0.15 || radius < 0.12) { surface.albedo = bTimber(p.xz, style) * 0.54; }
-                    surface.glow = style.metal * (0.20 * lip + 0.21 * bLip(border - 0.106, 0.012, pixelAngle * travelled));
+                    surface.glow = style.metal * (0.20 * lip + 0.25 * gilt * painted + 0.21 * bLip(border - 0.106, 0.012, pixelAngle * travelled));
                     surface.normal = vec3(0.0, -1.0, 0.0);
                     ao = bOpenness(border, 0.54);
                 }

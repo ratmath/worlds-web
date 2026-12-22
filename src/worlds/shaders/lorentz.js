@@ -99,6 +99,21 @@ vec3 wCosinePalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
     return a + b * cos(6.2831853 * (c * t + d));
 }
 
+// A wheel of six enamel colours (ink blue, teal, sea green, gold, coral and
+// plum) for pictures that colour things by a count. Linear light.
+vec3 wEnamel(float turn) {
+    float h = (turn - floor(turn)) * 6.0;
+    vec3 ink = vec3(0.045, 0.13, 0.40);
+    vec3 teal = vec3(0.03, 0.34, 0.40);
+    vec3 sea = vec3(0.14, 0.50, 0.33);
+    vec3 gold = vec3(0.88, 0.55, 0.13);
+    vec3 coral = vec3(0.82, 0.22, 0.12);
+    vec3 plum = vec3(0.38, 0.09, 0.34);
+    vec3 from = h < 1.0 ? ink : (h < 2.0 ? teal : (h < 3.0 ? sea : (h < 4.0 ? gold : (h < 5.0 ? coral : plum))));
+    vec3 to = h < 1.0 ? teal : (h < 2.0 ? sea : (h < 3.0 ? gold : (h < 4.0 ? coral : (h < 5.0 ? plum : ink))));
+    return mix(from, to, smoothstep(0.0, 1.0, h - floor(h)));
+}
+
 vec2 wBoundingSphere(vec3 origin, vec3 direction, float radius) {
     float projected = dot(origin, direction);
     float discriminant = projected * projected - (dot(origin, origin) - radius * radius);
@@ -297,9 +312,9 @@ vec4 lorentzFragment(vec4 inPosition, WorldUniforms u) {
         float facing = saturate(dot(normal, -rd));
         // Each kind of beam is painted a little differently, so they can be
         // told apart; they all glow at the same temperature at rest.
-        vec3 paint = kind == 0 ? vec3(1.0, 0.78, 0.70)
-            : (kind == 1 ? vec3(0.78, 1.0, 0.78)
-            : (kind == 2 ? vec3(0.75, 0.82, 1.0) : vec3(1.0)));
+        vec3 paint = kind == 0 ? vec3(1.0, 0.60, 0.42)
+            : (kind == 1 ? vec3(0.50, 1.0, 0.72)
+            : (kind == 2 ? vec3(0.50, 0.68, 1.0) : vec3(1.0)));
         float rest = u.v[1].y;
         float kelvin = u.v[0].z > 0.5 ? rest * doppler : rest;
         float brightness = 1.0;
@@ -309,8 +324,10 @@ vec4 lorentzFragment(vec4 inPosition, WorldUniforms u) {
             float ahead = gamma * (1.0 + beta);
             brightness = pow(doppler, 4.0) / (ahead * ahead);
         }
-        color = lorentzBlackbody(kelvin) * paint * brightness * (0.45 + 0.55 * facing) * (kind == 3 ? 1.6 : 1.0);
-        color *= 0.55 * exp(-travel * 0.07);
+        color = lorentzBlackbody(kelvin) * paint * brightness * (0.22 + 1.05 * facing * facing) * (kind == 3 ? 1.9 : 1.0);
+        // White-hot along the middle, coloured toward the edge.
+        color = mix(color, vec3(dot(color, vec3(0.3, 0.5, 0.2))) * lorentzBlackbody(kelvin), 0.45 * pow(facing, 6.0));
+        color *= 0.85 * exp(-travel * 0.15);
     }
     float vignette = 1.0 - 0.2 * dot(screen, screen);
     return vec4(wToneMap(color * vignette), 1.0);

@@ -99,6 +99,21 @@ vec3 wCosinePalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
     return a + b * cos(6.2831853 * (c * t + d));
 }
 
+// A wheel of six enamel colours (ink blue, teal, sea green, gold, coral and
+// plum) for pictures that colour things by a count. Linear light.
+vec3 wEnamel(float turn) {
+    float h = (turn - floor(turn)) * 6.0;
+    vec3 ink = vec3(0.045, 0.13, 0.40);
+    vec3 teal = vec3(0.03, 0.34, 0.40);
+    vec3 sea = vec3(0.14, 0.50, 0.33);
+    vec3 gold = vec3(0.88, 0.55, 0.13);
+    vec3 coral = vec3(0.82, 0.22, 0.12);
+    vec3 plum = vec3(0.38, 0.09, 0.34);
+    vec3 from = h < 1.0 ? ink : (h < 2.0 ? teal : (h < 3.0 ? sea : (h < 4.0 ? gold : (h < 5.0 ? coral : plum))));
+    vec3 to = h < 1.0 ? teal : (h < 2.0 ? sea : (h < 3.0 ? gold : (h < 4.0 ? coral : (h < 5.0 ? plum : ink))));
+    return mix(from, to, smoothstep(0.0, 1.0, h - floor(h)));
+}
+
 vec2 wBoundingSphere(vec3 origin, vec3 direction, float radius) {
     float projected = dot(origin, direction);
     float discriminant = projected * projected - (dot(origin, origin) - radius * radius);
@@ -305,6 +320,9 @@ vec4 sphericalSpaceFragment(vec4 inPosition, WorldUniforms u) {
     if (kind > 0) {
         vec4 p = o * cos(t) + d * sin(t);
         float shade = 1.0 - float(steps) / float(maxSteps + 60);
+        // How squarely the ray meets a beam: the rate its distance falls.
+        float e = 0.002;
+        float facing = kind == 1 ? saturate((ssDistance(p) - ssDistance(o * cos(t + e) + d * sin(t + e))) / e) : shade;
         vec3 albedo;
         if (kind == 2) {
             albedo = vec3(1.0, 0.85, 0.35);
@@ -314,14 +332,14 @@ vec4 sphericalSpaceFragment(vec4 inPosition, WorldUniforms u) {
             // Coloured by how far the beam is from the middle of the home room:
             // the rooms come in layers, at 36°, 60°, 72°, 90° and so on.
             float away = acos(clamp(dot(p, SS_HOME), -1.0, 1.0)) / 3.14159265;
-            albedo = wCosinePalette(away * 0.9 + 0.05, vec3(0.55), vec3(0.42),
-                                    vec3(1.0), vec3(0.0, 0.33, 0.67));
+            albedo = wEnamel(0.56 - 0.86 * away) * 1.25;
         } else {
             albedo = vec3(0.85, 0.80, 0.70);
         }
-        color = albedo * (0.25 + 0.95 * shade * shade);
+        color = albedo * (0.12 + 1.05 * facing * facing) * (0.45 + 0.55 * shade)
+            + vec3(1.0, 0.93, 0.80) * (0.30 * pow(facing, 24.0));
         if (fog) {
-            color *= exp(-t * 0.55);
+            color = mix(vec3(0.012, 0.020, 0.045), color, exp(-t * 0.55));
         } else {
             color *= 0.35 + 0.65 * exp(-t * 0.15);
         }

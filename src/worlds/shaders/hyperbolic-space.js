@@ -99,6 +99,21 @@ vec3 wCosinePalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
     return a + b * cos(6.2831853 * (c * t + d));
 }
 
+// A wheel of six enamel colours (ink blue, teal, sea green, gold, coral and
+// plum) for pictures that colour things by a count. Linear light.
+vec3 wEnamel(float turn) {
+    float h = (turn - floor(turn)) * 6.0;
+    vec3 ink = vec3(0.045, 0.13, 0.40);
+    vec3 teal = vec3(0.03, 0.34, 0.40);
+    vec3 sea = vec3(0.14, 0.50, 0.33);
+    vec3 gold = vec3(0.88, 0.55, 0.13);
+    vec3 coral = vec3(0.82, 0.22, 0.12);
+    vec3 plum = vec3(0.38, 0.09, 0.34);
+    vec3 from = h < 1.0 ? ink : (h < 2.0 ? teal : (h < 3.0 ? sea : (h < 4.0 ? gold : (h < 5.0 ? coral : plum))));
+    vec3 to = h < 1.0 ? teal : (h < 2.0 ? sea : (h < 3.0 ? gold : (h < 4.0 ? coral : (h < 5.0 ? plum : ink))));
+    return mix(from, to, smoothstep(0.0, 1.0, h - floor(h)));
+}
+
 vec2 wBoundingSphere(vec3 origin, vec3 direction, float radius) {
     float projected = dot(origin, direction);
     float discriminant = projected * projected - (dot(origin, origin) - radius * radius);
@@ -335,7 +350,7 @@ HyperResult hyperTrace(
     float viewDistance = max(P.v[1].y, 0.5);
     int palette = int(P.v[1].w);
 
-    vec3 fogColor = vec3(0.010, 0.014, 0.034);
+    vec3 fogColor = vec3(0.014, 0.022, 0.050);
     HyperResult result;
     result.color = fogColor;
     result.travel = -1.0;
@@ -420,12 +435,12 @@ HyperResult hyperTrace(
             // Axes: beams of a cube run along x, y or z, and reflections in the
             // walls never change which. The pair of nearest walls says which.
             int axis = 3 - (fold.firstIndex >> 1) - (fold.secondIndex >> 1);
-            albedo = axis == 0 ? vec3(0.90, 0.16, 0.10)
-                   : (axis == 1 ? vec3(0.14, 0.66, 0.20) : vec3(0.12, 0.32, 0.95));
+            albedo = axis == 0 ? vec3(0.88, 0.25, 0.10)
+                   : (axis == 1 ? vec3(0.10, 0.50, 0.36) : vec3(0.10, 0.27, 0.80));
         } else {
             albedo = vec3(0.90, 0.66, 0.30);
         }
-        color = albedo * (0.10 + 1.05 * facing * facing);
+        color = albedo * (0.08 + 1.05 * facing * facing) + vec3(1.0, 0.92, 0.80) * (0.28 * pow(facing, 26.0));
         shown = travel;
     } else if (ballTravel < 1e8) {
         color = ballColor;
