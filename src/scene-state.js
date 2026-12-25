@@ -54,7 +54,7 @@ export function worldSceneText(state, world) {
   const focus = state.focus.map(round).join(',');
   if (focus !== d.focus.map(round).join(',')) { parts.push('f=' + focus); }
   if (state.palette !== d.palette) { parts.push('p=' + state.palette); }
-  if (world.decodeTrace && state.trace?.length) { parts.push('path=' + state.trace.flat().map(round).join(',')); }
+  if (world.encodeTrace && state.trace?.length) { parts.push('path=' + world.encodeTrace(state.trace)); }
   return parts.join('&');
 }
 

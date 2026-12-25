@@ -1,7 +1,7 @@
 // Walk in polar coordinates on the covering space. Never unwrap a mesh
 // sampled across a discontinuity. Every strip has its own two boundary edges.
 import { newState, copyState, group, keyframe, picker, readout, slider, toggle } from './engine.js';
-import { PATH, TRACE, OUTPUT, walk, walkMesh, walkGrips, result, decodeTrace } from './branch-walk.js';
+import { PATH, TRACE, OUTPUT, walk, walkMesh, walkGrips, result, encodeTrace, decodeTrace } from './branch-walk.js';
 import { FRAGMENT } from './shaders/backdrop.js';
 import { Surface, add, sub, mul, cross, unit, clamp, tau } from './surface-kit.js';
 
@@ -206,5 +206,5 @@ export const world = {
     blurb: 'Read the chosen branch and the continuous value along the same path.', pointTitle: '', coordinates: [],
     moveHint: '', initialProbe: () => [0, 0, 0, 0], report },
   shaderValues(s) { return [0, 0, s.values[GRID], 3]; },
-  discreteValues: new Set([FN, VIEW, GRID, AXIS, PATH, OUTPUT]), decodeTrace, cameraBacksAwayWhenMoving: false, mesh, grips,
+  discreteValues: new Set([FN, VIEW, GRID, AXIS, PATH, OUTPUT]), encodeTrace, decodeTrace, cameraBacksAwayWhenMoving: false, mesh, grips,
 };

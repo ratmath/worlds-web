@@ -6,20 +6,52 @@ export const PATH = 7, TRACE = 8, OUTPUT = 9;
 const start = [1.05, 0], limit = 512;
 const disk = ([x, y], right = false) => [(right ? 1.56 : -1.56) + x, y, 0];
 
-export function safe(a, b) {
+const clearance = 0.045;
+const digits = 6;
+const rounded = x => Number(x.toFixed(digits));
+// Rounding each coordinate moves a point by at most half a unit in each
+// axis. The same bound holds along an edge by linear interpolation.
+const roundingError = Math.SQRT1_2 * 10 ** -digits + 8 * Number.EPSILON;
+
+export function safe(a, b, minimum = clearance) {
   const dx = b[0] - a[0], dy = b[1] - a[1];
   return [-0.5, 0.5].every(p => {
     const t = clamp(((p - a[0]) * dx - a[1] * dy) / Math.max(1e-16, dx * dx + dy * dy), 0, 1);
-    return Math.hypot(a[0] - p + t * dx, a[1] + t * dy) >= 0.045;
+    return Math.hypot(a[0] - p + t * dx, a[1] + t * dy) >= minimum;
   });
+}
+
+function canAdvance(a, b) {
+  if (safe(a, b)) { return true; }
+  // The last sample from an old URL may already be just inside the limit.
+  // It can move out, but must never approach either branch point further.
+  const gap = Math.hypot(Math.abs(a[0]) - 0.5, a[1]);
+  return gap < clearance && gap >= clearance - roundingError && safe(a, b, gap) && safe(b, b);
+}
+
+export function encodeTrace(points) {
+  // Keep short links, but preserve both endpoints of any segment whose
+  // clearance could be lost in the six-decimal representation.
+  const encoded = points.map(p => p.map(rounded));
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i - 1] ?? start, b = points[i];
+    if (!safe(a, b, clearance + roundingError)) {
+      if (i) { encoded[i - 1] = a; }
+      encoded[i] = b;
+    }
+  }
+  return encoded.flat().join(',');
 }
 
 export function decodeTrace(numbers) {
   const points = [];
   if (numbers.length % 2 || numbers.length > 2 * limit) { return []; }
   for (let i = 0; i < numbers.length; i += 2) {
-    const b = numbers.slice(i, i + 2);
-    if (Math.hypot(...b) > 1.351 || !safe(points.at(-1) ?? start, b)) { return []; }
+    const a = points.at(-1) ?? start, b = numbers.slice(i, i + 2);
+    // Old links rounded every sample. Scrubbing such a link can also
+    // interpolate a higher-precision point on a rounded segment. Allow
+    // only the maximum coordinate rounding error when reading a path.
+    if (Math.hypot(...b) > 1.351 || !safe(a, b, clearance - roundingError)) { return []; }
     points.push(b);
   }
   return points;
@@ -92,7 +124,7 @@ export function walkGrips(s) {
     x /= scale; y /= scale;
     const b = path.length > 4 && Math.hypot(x - start[0], y) < 0.063 ? start : [x, y];
     const a = path.at(-1) ?? start;
-    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.012 || !safe(a, b)) { return; }
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.012 || !canAdvance(a, b)) { return; }
     path = [...path, b];
     state.trace = path;
     state.values[PATH] = 0;

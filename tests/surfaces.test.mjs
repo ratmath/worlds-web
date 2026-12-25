@@ -186,6 +186,65 @@ test('freehand path can be replayed, shared, rewound and continued without mutat
   }
 });
 
+test('a freehand endpoint just outside a branch point survives sharing and old rounded links', () => {
+  const s = copyState(riemann.defaults);
+  s.values[0] = 3;
+  const grip = riemann.grips(s)[0];
+  const angle = Math.PI / 180, radius = 0.0450001;
+  grip.move(s, [0.5 + radius * Math.cos(angle) - 1.05, radius * Math.sin(angle), 0]);
+  assert.equal(s.trace.length, 1);
+  assert.ok(safe([1.05, 0], s.trace[0]));
+  const url = worldSceneText(s, riemann);
+  const restored = readWorldScene('#' + url, riemann);
+  assert.deepEqual(restored.trace, s.trace);
+  assert.equal(worldSceneText(restored, riemann), url);
+
+  const old = readWorldScene('#v=3&path=0.544993,0.000785', riemann);
+  assert.equal(old.trace.length, 1);
+  assert.equal(safe([1.05, 0], old.trace[0]), false, 'interactive clearance is still strict');
+  const resumed = riemann.grips(old)[0];
+  resumed.move(old, [-0.1, 0, 0]);
+  assert.equal(old.trace.length, 1, 'a recovered endpoint cannot cross the branch point');
+  resumed.move(old, [0.123456789, 0.01, 0]);
+  assert.equal(old.trace.length, 2);
+  assert.deepEqual(readWorldScene(worldSceneText(old, riemann), riemann).trace, old.trace);
+  for (const invalid of ['0.544999,0', '0.5449992,0', '0.4,0']) {
+    assert.deepEqual(readWorldScene('#v=3&path=' + invalid, riemann).trace, []);
+  }
+});
+
+test('rounding a near-tangent segment at either branch point preserves the entire walk', () => {
+  for (const centre of [-0.5, 0.5]) {
+    const s = copyState(riemann.defaults);
+    s.values[0] = 3;
+    const grip = riemann.grips(s)[0];
+    const t = 5 * Math.PI / 180, gap = 0.04500004;
+    const edge = d => [centre + gap * Math.cos(t) - d * Math.sin(t), gap * Math.sin(t) + d * Math.cos(t)];
+    const path = [[0, -0.3], edge(-0.15), edge(0.15), [0, 0.3], [1.05, 0]];
+    for (const [x, y] of path) { grip.move(s, [x - 1.05, y, 0]); }
+    assert.equal(s.trace.length, path.length);
+    const rounded = s.trace.map(p => p.map(x => Number(x.toFixed(6))));
+    assert.ok(!safe(rounded[1], rounded[2]));
+    const old = readWorldScene('v=3&path=' + rounded.flat().join(','), riemann);
+    assert.deepEqual(old.trace, rounded);
+    s.values[8] = 0.75;
+    const url = worldSceneText(s, riemann);
+    const restored = readWorldScene(url, riemann);
+    assert.deepEqual(restored.trace.slice(1, 3), s.trace.slice(1, 3));
+    assert.equal(restored.trace.length, s.trace.length);
+    assert.equal(restored.values[8], 0.75);
+    restored.values[8] = 1;
+    assert.equal(result(restored), result(old));
+
+    // Rewinding cuts a legacy segment at a new, interpolated coordinate.
+    old.values[8] = 0.5;
+    riemann.grips(old)[0].move(old, [0.123456789, 0.02345, 0]);
+    assert.equal(old.trace.length, 4);
+    assert.deepEqual(readWorldScene(worldSceneText(old, riemann), riemann).trace, old.trace);
+    assert.equal(worldSceneText(readWorldScene(url, riemann), riemann), url);
+  }
+});
+
 test('different handles keep their pickup values when the two hands alternate updates', () => {
   const s = copyState(curvature.defaults);
   const [a, b] = curvature.grips(s);
