@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#010103">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="RatMath Worlds: Cut and glue">
+  <meta property="og:description" content="Match two edges, reverse a seam or split a band down the middle. Count the pieces and follow each rim.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <title>RatMath Worlds: Cut and glue</title>
+  <meta name="description" content="Match two edges, reverse a seam or split a band down the middle. Count the pieces and follow each rim.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="worlds.css">
+</head>
+<body>
+  <noscript><p id="error">RatMath Worlds needs JavaScript and WebGL 2.</p></noscript>
+  <script type="module">
+    import { start } from './src/worlds/engine.js';
+    import { world } from './src/worlds/seams.js';
+    start(world);
+  </script>
+</body>
+</html>

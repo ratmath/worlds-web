@@ -40,7 +40,8 @@ export class Surface {
     if (path.length < 2) { return; }
     let a = [0, 1, 0];
     for (let i = 0; i < path.length; i++) {
-      const tangent = unit(sub(path[Math.min(i + 1, path.length - 1)], path[Math.max(0, i - 1)]));
+      let tangent = unit(sub(path[Math.min(i + 1, path.length - 1)], path[Math.max(0, i - 1)]));
+      if (i && length(tangent) < 0.5) { tangent = unit(sub(path[i], path[i - 1])); }
       if (Math.abs(dot(a, tangent)) > 0.99) { a = Math.abs(tangent[0]) < 0.8 ? [1, 0, 0] : [0, 0, 1]; }
       const b = unit(cross(tangent, a));
       a = cross(b, tangent);

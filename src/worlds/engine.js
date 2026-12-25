@@ -432,7 +432,7 @@ export function pickGrip(state, grips, uv) {
   const direction = rotate([uv[0] * 0.72 / 1.65, uv[1] * 0.72 / 1.65, -1]);
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   let best = Infinity, winner;
-  for (const grip of grips) {
+  for (const [index, grip] of grips.entries()) {
     const v = grip.point.map((x, i) => x - eye[i]);
     const depth = dot(v, direction) / dot(direction, direction);
     const gap = Math.sqrt(Math.max(0, dot(v, v) - depth ** 2 * dot(direction, direction)));
@@ -452,6 +452,7 @@ export function pickGrip(state, grips, uv) {
         }
         grip.move(s, offset, [x, y]);
       };
+      winner.index = index;
     }
   }
   return winner;
@@ -1016,6 +1017,13 @@ export function start(world) {
   }
 
   const pointers = new Map();
+  function grab(pointer) {
+    if (!world.grips) { return; }
+    const box = canvas.getBoundingClientRect();
+    const uv = Camera.viewPoint(pointer.startX - box.left, pointer.startY - box.top,
+      canvas.clientWidth, canvas.clientHeight, verticalShift);
+    if (uv) { pointer.grip = pickGrip(copyState(state), world.grips(copyState(state)), uv); }
+  }
   /** How fast the picture is being dragged, in drag units a second, and
       the glide that carries on after it is let go. */
   let dragSpeed = [0, 0];
@@ -1033,11 +1041,18 @@ export function start(world) {
     // A hand on the picture stops it gliding.
     if (glide) { glide = null; setInteraction('rotation', false); }
     dragSpeed = [0, 0];
+    if (pointers.size >= 2) { return; }
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
+    if (world.multiGrip) { grab(pointers.get(event.pointerId)); }
     try { canvas.setPointerCapture(event.pointerId); } catch { /* a pointer that cannot be captured still drags */ }
     canvas.focus();
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
+      // Only two distinct handles suppress the ordinary two-finger zoom.
+      if (a.grip && b.grip && a.grip.index !== b.grip.index && world.multiGrip) {
+        setInteraction('rotation', true);
+        return;
+      }
       for (const p of pointers.values()) { p.grip = null; }
       pinch = { span: Math.hypot(a.x - b.x, a.y - b.y), origin: state.cameraDistance };
       setInteraction('zoom', true);
@@ -1055,7 +1070,7 @@ export function start(world) {
       setZoom(pinch.origin, Math.hypot(a.x - b.x, a.y - b.y) / Math.max(pinch.span, 1));
       return;
     }
-    if (pointers.size !== 1) { return; }
+    if (pointers.size !== 1 && !pointer.grip) { return; }
     if (!interactions.has('rotation')) {
       if (Math.abs(dx) + Math.abs(dy) < 2) {
         // Not yet a drag: wait for more movement.
@@ -1064,12 +1079,7 @@ export function start(world) {
         return;
       }
       setInteraction('rotation', true);
-      if (world.grips) {
-        const box = canvas.getBoundingClientRect();
-        const uv = Camera.viewPoint(pointer.startX - box.left, pointer.startY - box.top,
-          canvas.clientWidth, canvas.clientHeight, verticalShift);
-        if (uv) { pointer.grip = pickGrip(copyState(state), world.grips(copyState(state)), uv); }
-      }
+      if (!world.multiGrip) { grab(pointer); }
     }
     const unit = Math.max(Math.min(canvas.clientWidth, canvas.clientHeight) / 2, 1);
     const at = performance.now();
@@ -1084,6 +1094,7 @@ export function start(world) {
     dragBy(dx / unit, dy / unit);
   });
   const release = event => {
+    if (!pointers.has(event.pointerId)) { return; }
     if (event.type === 'pointerup' && explorerOpen && world.explorer.coordinates.length
         && pointers.size === 1 && !pinch && !interactions.has('rotation')) {
       // With the explorer open, a tap puts its point there.

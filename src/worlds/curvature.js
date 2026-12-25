@@ -199,7 +199,7 @@ export const world = {
       readout('Euler characteristic', s => String(Math.round(geometry(s).total / tau))),
     ]),
   ],
-  viewNote: 'Grab a bead to push or pull. Drag elsewhere to orbit. Blue marks negative curvature and orange marks positive curvature.',
+  viewNote: 'Push or pull a bead. On a touch screen, move two different beads together. Drag elsewhere to orbit. Blue marks negative curvature and orange marks positive curvature.',
   tour, explorer: { title: 'Curvature explorer', subtitle: 'Angles, areas and bending', buttonTitle: 'Curvature explorer',
     blurb: 'Compare the two curvatures around the surface.', pointTitle: 'Probe angles',
     coordinates: [{ label: 'Around °', range: [-180, 180] }, { label: 'Across °', range: [-180, 180] }],
@@ -207,5 +207,5 @@ export const world = {
     move: (p, x, y, _, s) => { const limit = s.values[TORUS] ? 180 : 90; return [clamp(p[0] + 5 * x, -180, 180), clamp(p[1] + 5 * y, -limit, limit), 0, 0]; },
     cameraCanFollow: false, pick },
   shaderValues() { return [0, 0, 0, 4]; },
-  discreteValues: new Set([TORUS, COLOR]), cameraBacksAwayWhenMoving: false, mesh, grips,
+  discreteValues: new Set([TORUS, COLOR]), cameraBacksAwayWhenMoving: false, mesh, grips, multiGrip: true,
 };

@@ -99,6 +99,16 @@ export const REFERENCES = {
     ["Mean curvature", "Wikipedia", "https://en.wikipedia.org/wiki/Mean_curvature"],
     ["The Gauss–Bonnet theorem", "Stony Brook Mathematics", "https://math.stonybrook.edu/~tony/whatsnew/column/descartes-0899/descartes7.html"],
   ],
+  "seams": [
+    ["Möbius strip", "Wikipedia", "https://en.wikipedia.org/wiki/M%C3%B6bius_strip"],
+    ["Torus", "Wikipedia", "https://en.wikipedia.org/wiki/Torus"],
+    ["Euler characteristic", "Wikipedia", "https://en.wikipedia.org/wiki/Euler_characteristic"],
+  ],
+  "transport": [
+    ["Parallel transport", "Wikipedia", "https://en.wikipedia.org/wiki/Parallel_transport"],
+    ["Holonomy", "Wikipedia", "https://en.wikipedia.org/wiki/Holonomy"],
+    ["Gauss–Bonnet theorem", "Wikipedia", "https://en.wikipedia.org/wiki/Gauss%E2%80%93Bonnet_theorem"],
+  ],
   "geodesics": [
     ["Geodesic", "Wikipedia", "https://en.wikipedia.org/wiki/Geodesic"],
     ["Gauss–Bonnet theorem", "Wikipedia", "https://en.wikipedia.org/wiki/Gauss%E2%80%93Bonnet_theorem"],

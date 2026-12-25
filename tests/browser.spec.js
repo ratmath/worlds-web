@@ -194,7 +194,7 @@ test('the Mandelbrot explorer follows a tapped number and works a step out', asy
 // Every world with an explorer: it opens, gives a verdict, and closes.
 for (const world of ['logistic', 'newton', 'newton-lab', 'henon', 'chaos-game', 'pendulum', 'penrose', 'apollonian', 'flatland',
   'powers-of-ten', 'black-hole', 'hopf', 'gyroid', 'impossible', 'life-tower', 'sphere-packing',
-  'menger', 'attractors', 'recursive-room', 'lorentz', 'knots', 'riemann', 'curvature', 'geodesics', 'spherical-space', 'escher', 'topology', 'eversion',
+  'menger', 'attractors', 'recursive-room', 'lorentz', 'knots', 'riemann', 'curvature', 'seams', 'transport', 'geodesics', 'spherical-space', 'escher', 'topology', 'eversion',
   'four-d', 'quaternion-julia', 'hyperbolic-plane', 'hyperbolic-space']) {
   test(`${world}: the explorer opens with a verdict and closes`, async ({ page }) => {
     const errors = [];

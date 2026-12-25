@@ -214,6 +214,27 @@ The logarithm shows a finite part of its infinite cover. The mesh omits a
 small neighbourhood of zero. The cut angle stays between 1° and 359° so the
 positive real starting point always belongs to the chosen branch.
 
+For **√(z² − ¼)**, drag the white input bead around the two gold points.
+The right disc follows the root continuously. Choose **Real height** or
+**Imaginary height** under **Output** to see the lift on the two sheets.
+The other coordinate is encoded by colour. The ribbons are sections of
+z = cosh(u + iv)/2, w = sinh(u + iv)/2.
+Rewind **Trace** to resume
+from an earlier point or draw again from zero. The path holds up to 512
+samples. A segment that comes within 0.045 of a branch point is rejected.
+The two winding numbers add, so an odd sum on a closed path exchanges
+the roots. Try **Right only**, **Both** and **Figure eight**.
+
+**Cut and glue** opens a centre slit on a cylinder or a half-twisted band.
+Use the gold handle horizontally for the short seam and the cyan one
+vertically for the cut. In Torus, close the short seam before joining the
+rims. Open the seam explorer to compare the pieces and boundary circles.
+
+**Parallel transport** carries a tangent vector along a spherical triangle
+or a latitude without spinning in the tangent plane. Drag white sideways
+to travel. Compare the final turn with the signed area in radians modulo
+one revolution. The arrow explorer lists points and vectors around the loop.
+
 In **Curvature**, drag a bead up to pull or down to push. Move the grips
 with Turn grips and White latitude. Open the explorer and tap the deformed
 surface to measure a local patch. The mesh has shared vertices across its
@@ -237,6 +258,10 @@ itself. In **Soap films and the gyroid**, choose Catenoid and helicoid.
 Drag the white bead sideways and compare the position and curvature of
 the same material point in the film explorer.
 
+In a multitouch browser, place one finger on each of two different
+Curvature beads to move both independently. Other two-finger gestures
+still zoom. Shared Riemann views include the freehand samples.
+
 ## The other worlds
 
 | Page | World | Web | Native |
@@ -255,6 +280,8 @@ the same material point in the film explorer.
 | `lorentz.html` | Near the speed of light | `src/worlds/lorentz.js` | `Worlds/Relativity/LorentzWorld.swift` |
 | `riemann.html` | Riemann surfaces | `src/worlds/riemann.js` | `Worlds/Surfaces/RiemannWorld.swift` |
 | `curvature.html` | Curvature | `src/worlds/curvature.js` | `Worlds/Surfaces/CurvatureWorld.swift` |
+| `seams.html` | Cut and glue | `src/worlds/seams.js` | `Worlds/Surfaces/SeamsWorld.swift` |
+| `transport.html` | Parallel transport | `src/worlds/transport.js` | `Worlds/Surfaces/TransportWorld.swift` |
 | `geodesics.html` | Geodesics | `src/worlds/geodesics.js` | `Worlds/Geodesics/GeodesicWorld.swift` |
 | `knots.html` | Knots | `src/worlds/knots.js` | `Worlds/Knots/KnotWorld.swift` |
 | `powers-of-ten.html` | Powers of ten | `src/worlds/powers-of-ten.js` | `Worlds/Zoom/PowersOfTenWorld.swift` |

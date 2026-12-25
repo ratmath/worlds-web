@@ -7,6 +7,11 @@ import { world as curvature, geometry } from '../src/worlds/curvature.js';
 import { world as knots } from '../src/worlds/knots.js';
 import { world as eversion } from '../src/worlds/eversion.js';
 
+import { walk, result, safe } from '../src/worlds/branch-walk.js';
+import { world as seams, strip } from '../src/worlds/seams.js';
+import { world as transport, holonomy, frame } from '../src/worlds/transport.js';
+import { dot, length, sub } from '../src/worlds/surface-kit.js';
+
 const close = (a, b, tolerance = 1e-8) => assert.ok(Math.abs(a - b) < tolerance, a + ' ≠ ' + b);
 
 test('the cut moves, analytic continuation does not', () => {
@@ -41,7 +46,7 @@ test('one continuous gesture can make three turns across the angle seam and unwi
 });
 
 test('mesh indices, normals and reports remain finite across all sheets, cuts and dents', () => {
-  for (const w of [riemann, curvature]) {
+  for (const w of [riemann, curvature, seams, transport]) {
     for (const stop of w.tour) {
       for (const { target } of stop.build(w.defaults)) {
         const { vertices, indices } = w.mesh(target, [0, 0, 0, 0]);
@@ -134,4 +139,97 @@ test('the marked film bends isometrically and only has a grip on its mesh', asyn
   assert.equal(before.headline, after.headline);
   assert.notDeepEqual(grip.point, film.grips(s)[0].point);
   assert.ok(film.mesh(s).vertices.every(Number.isFinite));
+});
+
+test('the two branch points contribute independently to the lifted square root', () => {
+  const s = copyState(riemann.defaults);
+  s.values[0] = 3;
+  for (const [path, left, right] of [[1, 0, 1], [2, 1, 1], [3, -1, 1]]) {
+    s.values[7] = path;
+    const samples = walk(s);
+    for (const axis of [1, 2]) {
+      s.values[9] = axis;
+      const { vertices, indices } = riemann.mesh(s);
+      assert.ok(vertices.every(Number.isFinite));
+      assert.ok(indices.length && indices.every(i => 8 * i < vertices.length));
+      assert.deepEqual(walk(s).at(-1), samples.at(-1));
+    }
+    close(samples.at(-1).turns[0], left);
+    close(samples.at(-1).turns[1], right);
+    for (const { z: [x, y], w: [u, v] } of samples) {
+      close(u * u - v * v, x * x - y * y - 0.25);
+      close(u * v, x * y);
+    }
+    assert.equal(result(s), path === 1 ? 'Opposite root' : 'Original root');
+  }
+  assert.equal(safe([1, 0], [-1, 0]), false);
+});
+
+test('freehand path can be replayed, shared, rewound and continued without mutating its initial state', () => {
+  const s = copyState(riemann.defaults);
+  s.values[0] = 3;
+  const original = copyState(s);
+  const g = riemann.grips(s)[0];
+  for (const [x, y] of [[0.8, -0.5], [0, -0.2], [0, 0.35], [0.7, 0.56], [1.05, 0]]) {
+    g.move(s, [x - 1.05, y, 0]);
+  }
+  assert.equal(result(s), 'Opposite root');
+  assert.equal(original.trace.length, 0);
+  const restored = readWorldScene(worldSceneText(s, riemann), riemann);
+  close(walk(restored).at(-1).turns[1], -1);
+  s.values[8] = 0.4;
+  riemann.grips(s)[0].move(s, [0, -0.1, 0]);
+  assert.equal(s.trace.length, 3);
+  assert.equal(s.values[8], 1);
+  for (const bad of ['-1,0', '3,4', '0', 'NaN,1', '0,1,'.repeat(600)]) {
+    assert.deepEqual(readWorldScene('path=' + bad, riemann).trace, []);
+  }
+});
+
+test('different handles keep their pickup values when the two hands alternate updates', () => {
+  const s = copyState(curvature.defaults);
+  const [a, b] = curvature.grips(s);
+  a.move(s, [], [0, 0.25]); b.move(s, [], [0, -0.25]); a.move(s, [], [0, 0.1]);
+  close(s.values[1], curvature.defaults.values[1] + 0.24);
+  close(s.values[2], curvature.defaults.values[2] - 0.60);
+});
+
+test('joined ends and rims agree in space, with the chosen orientation', () => {
+  const s = copyState(seams.defaults);
+  for (const [kind, join, cut, curl, pieces, rims, chi, orientable] of [
+    [0, 0, 0, 0, 1, 1, 1, true], [1, 0.7, 1, 0, 2, 2, 2, true], [0, 1, 1, 0, 2, 4, 0, true],
+    [1, 1, 0, 0, 1, 1, 0, false], [1, 1, 1, 0, 1, 2, 0, true], [2, 1, 0, 1, 1, 0, 0, true],
+  ]) {
+    s.values.splice(0, 4, kind, join, cut, curl);
+    const a = strip(s);
+    assert.deepEqual([a.pieces, a.rims, a.chi, a.orientable], [pieces, rims, chi, orientable]);
+    if (join === 1) {
+      for (const t of [0.1, 0.6, 1]) {
+        close(length(sub(a.point(0, t), a.point(1, kind === 1 ? -t : t))), 0);
+        if (curl === 1) { close(length(sub(a.point(t, -1), a.point(t, 1))), 0); }
+      }
+    }
+  }
+});
+
+test('transport stays tangent, preserves length, and agrees with signed area modulo 2π', () => {
+  const s = copyState(transport.defaults);
+  close(holonomy(s), Math.PI / 2);
+  for (const loop of [0, 1]) {
+    for (const reverse of [0, 1]) {
+      for (const latitude of [0, 15, 30, 70]) {
+        s.values.splice(0, 6, loop, 1, 110, latitude, 73, reverse);
+        const a = frame(s, 0);
+        close(length(sub(a.p, frame(s, 1).p)), 0);
+        close(Math.cos(holonomy(s) - a.area), 1);
+        for (const t of [0.08, 0.5, 0.9]) {
+          const { p, v } = frame(s, t);
+          close(dot(p, v), 0);
+          close(length(v), 1);
+          const dv = sub(frame(s, t + 1e-5).v, frame(s, t - 1e-5).v);
+          close(length(sub(dv, p.map(x => x * dot(dv, p)))), 0);
+        }
+      }
+    }
+  }
 });

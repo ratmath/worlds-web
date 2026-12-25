@@ -1,14 +1,16 @@
 // Walk in polar coordinates on the covering space. Never unwrap a mesh
 // sampled across a discontinuity. Every strip has its own two boundary edges.
 import { newState, copyState, group, keyframe, picker, readout, slider, toggle } from './engine.js';
+import { PATH, TRACE, OUTPUT, walk, walkMesh, walkGrips, result, decodeTrace } from './branch-walk.js';
 import { FRAGMENT } from './shaders/backdrop.js';
 import { Surface, add, sub, mul, cross, unit, clamp, tau } from './surface-kit.js';
 
 const FN = 0, VIEW = 1, LAP = 2, R = 3, CUT = 4, GRID = 5, AXIS = 6;
 const defaults = newState();
-defaults.values.splice(0, 7, 0, 1, 0.75, 1.12, 180, 1, 0);
+defaults.values.splice(0, 9, 0, 1, 0.75, 1.12, 180, 1, 0, 0, 1);
+defaults.trace = [];
 Object.assign(defaults, { cameraDistance: 7.6, yaw: 0.28, pitch: -0.39 });
-const functions = ['Logarithm', 'Square root', 'Cube root'];
+const functions = ['Logarithm', 'Square root', 'Cube root', '√(z² − ¼)'];
 const fmt = a => (Math.abs(a) < 0.0005 ? 0 : a).toFixed(3);
 const pair = ([x, y]) => fmt(x) + (y < -0.0005 ? ' − ' : ' + ') + fmt(Math.abs(y)) + 'i';
 const plane = (r, t, h) => [r * Math.cos(tau * t), h, -r * Math.sin(tau * t)];
@@ -40,6 +42,7 @@ function chart(s) {
 }
 
 function mesh(s) {
+  if (s.values[FN] === 3) { return walkMesh(s); }
   const { fn, joined, lap, radius, cut, lower, upper, point } = chart(s);
   const sheet = new Surface();
   const axis = fn ? s.values[AXIS] : 0;
@@ -83,6 +86,7 @@ function mesh(s) {
 }
 
 function grips(s) {
+  if (s.values[FN] === 3) { return walkGrips(s); }
   const { lap, radius, cut, point, joined } = chart(s);
   const move = (state, delta, screen) => {
     state.values[LAP] = clamp(lap + (screen ? screen[0] : delta[0] / 1.6), -1, 3);
@@ -108,6 +112,17 @@ function grips(s) {
 }
 
 function report(_, s) {
+  if (s.values[FN] === 3) {
+    const all = walk(s), step = Math.max(1, Math.ceil(all.length / 12));
+    const rows = [];
+    all.forEach(({ z, w, turns }, id) => {
+      if (id % step && id !== all.length - 1) { return; }
+      rows.push({ id, cells: [pair(z), turns.map(fmt).join(' / '), pair(w)], workedTitle: 'z = ' + pair(z),
+        worked: [['Turns about −½', fmt(turns[0])], ['Turns about +½', fmt(turns[1])], ['Continued root', pair(w)]] });
+    });
+    return { headline: result(s) + ' · ' + pair(all.at(-1).w), details: ['Wind around either gold point, or both. A closed walk switches roots exactly when the sum of the two winding numbers is odd.'],
+      tableTitle: 'Two branch points', columns: ['Input z', 'Turns (− / +)', 'Output w'], rows, markers: [] };
+  }
   const [fn, , lap, r, cut] = s.values;
   const row = (t, id) => {
     const b = branch(t, cut);
@@ -134,43 +149,62 @@ const stops = [
   ['Move the cut', 'Swing the gold ray while holding the path fixed. The jump moves with the cut. The continued value stays put. Compare the two columns in the explorer.', [0, 1, 0.75, 1.12, 310]],
   ['Two trips home', 'The two square roots exchange after one lap. Follow a second lap to get back. At an apparent crossing, colour distinguishes values that share one height in this projection.', [1, 1, 2, 1, 180]],
   ['Three sheets', 'The cube root advances a third of a turn each time. Look at the colours where the sheets cross. Switch height to the real part to see the crossing move.', [2, 1, 3, 1, 180]],
+  ['Two branch points', 'On the left z winds around +½ alone. On the right w follows continuously and ends opposite its gold starting point. Try Both or Figure eight, then rewind and draw your own.', [3, 1, 0, 1, 180]],
   ['Your turn', 'Turn the white bead around the input circle or drag the bead on the surface sideways. Drag the gold bead to move the cut. Drag the background to look underneath.', [0, 1, 0.75, 1.12, 180]],
 ];
 const tour = stops.map(([title, body, settings], i) => ({ title, body, explore: 'Compare the two values at every quarter turn.', build(base) {
   const end = copyState(base);
   end.values.splice(0, 5, ...settings);
+  if (settings[0] === 3) { end.values[PATH] = 1; }
   const start = copyState(end);
+  if (settings[0] === 3) { start.values[TRACE] = 0; }
   start.values[LAP] = i === 1 ? 0.35 : i === 3 ? 0.75 : 0;
   if (i === 3) { start.values[CUT] = 90; }
   if (i === stops.length - 1) { return [keyframe(end, 2)]; }
   return [keyframe(start, 1.1, 0.35), keyframe(end, i === 5 ? 10 : 6, 1)];
 } }));
 
+function onCircle(controls, single = true) {
+  return controls.map(c => ({ ...c, visible: s => (s.values[FN] !== 3) === single }));
+}
+
 export const world = {
-  id: 'riemann', title: 'Riemann surfaces', formula: 'log z · √z · ∛z',
+  id: 'riemann', title: 'Riemann surfaces', formula: 'log z · √z · ∛z · √(z² − ¼)',
   summary: 'Circle a branch point. Move a cut, climb the logarithm’s spiral and follow the roots from sheet to sheet.',
   fragment: FRAGMENT, defaults, cameraDistanceRange: [1.8, 14], paletteNames: ['Spectrum'],
   controlGroups: [
-    group('The surface', 'The blue circle shows z in its own plane. On one branch, gold marks the banks of a cut. Joined sheets show continuation from the positive real axis. A small disc is omitted near zero.', [
-      picker('Function', FN, functions), picker('Show', VIEW, ['One branch', 'Joined sheets']),
-      slider('Turns', LAP, [-1, 3], fmt), slider('Radius', R, [0.2, 1.5], fmt),
-      slider('Cut angle', CUT, [1, 359], a => a.toFixed(1) + '°'), toggle('Contours', GRID),
-      picker('Root height', AXIS, ['Imaginary part', 'Real part']),
+    group('The surface', 'The blue circle shows z in its own plane. On one branch, gold marks the banks of a cut. Joined sheets show continuation from the positive real axis. For √(z² − ¼), drag the white bead on the left around the two gold points. Choose Output to see w in its plane or on the two sheets. Rewind Trace to redraw.', [
+      picker('Function', FN, functions),
+      ...onCircle([
+        picker('Show', VIEW, ['One branch', 'Joined sheets']),
+        slider('Turns', LAP, [-1, 3], fmt), slider('Radius', R, [0.2, 1.5], fmt),
+        slider('Cut angle', CUT, [1, 359], a => a.toFixed(1) + '°'), toggle('Contours', GRID),
+        picker('Root height', AXIS, ['Imaginary part', 'Real part']),
+      ]),
+      ...onCircle([
+        picker('Path', PATH, ['Freehand', 'Right only', 'Both', 'Figure eight']),
+        picker('Output', OUTPUT, ['w plane', 'Real height', 'Imaginary height']),
+        slider('Trace', TRACE, [0, 1], t => Math.round(t * 100) + '%'),
+        readout('Turns about −½ / +½', s => walk(s).at(-1).turns.map(fmt).join(' / ')),
+        readout('Return', result),
+      ], false),
     ]),
     group('One input, two readings', 'Height shows the imaginary part of log z, scaled to fit. For roots you choose the vertical component. Colour carries the other component. Different colours can cross in a 3D projection.', [
-      readout('Input z', s => pair(input(s.values[R], s.values[LAP]))),
-      readout('One branch', s => {
-        const b = branch(s.values[LAP], s.values[CUT]);
-        return b === null ? 'on cut' : pair(value(s.values[FN], s.values[R], b));
-      }),
-      readout('Continued', s => pair(value(s.values[FN], s.values[R], s.values[LAP]))),
-      readout('Return after', s => s.values[FN] ? (s.values[FN] + 1) + ' laps' : 'never'),
+      readout('Input z', s => pair(s.values[FN] === 3 ? walk(s).at(-1).z : input(s.values[R], s.values[LAP]))),
+      ...onCircle([
+        readout('One branch', s => {
+          const b = branch(s.values[LAP], s.values[CUT]);
+          return b === null ? 'on cut' : pair(value(s.values[FN], s.values[R], b));
+        }),
+        readout('Return after', s => s.values[FN] ? (s.values[FN] + 1) + ' laps' : 'never'),
+      ]),
+      readout('Continued', s => pair(s.values[FN] === 3 ? walk(s).at(-1).w : value(s.values[FN], s.values[R], s.values[LAP]))),
     ]),
   ],
-  viewNote: 'Turn the white and gold beads around the input circle. On the surface drag sideways to wind or up to widen the circle. Drag elsewhere to orbit.',
+  viewNote: 'For two branch points, drag the left white bead to draw. For one, turn the white and gold beads. On the surface drag sideways to wind or up to widen the circle. Drag elsewhere to orbit.',
   tour, explorer: { title: 'Path explorer', subtitle: 'Two ways round a branch point', buttonTitle: 'Path explorer',
     blurb: 'Read the chosen branch and the continuous value along the same path.', pointTitle: '', coordinates: [],
     moveHint: '', initialProbe: () => [0, 0, 0, 0], report },
   shaderValues(s) { return [0, 0, s.values[GRID], 3]; },
-  discreteValues: new Set([FN, VIEW, GRID, AXIS]), cameraBacksAwayWhenMoving: false, mesh, grips,
+  discreteValues: new Set([FN, VIEW, GRID, AXIS, PATH, OUTPUT]), decodeTrace, cameraBacksAwayWhenMoving: false, mesh, grips,
 };

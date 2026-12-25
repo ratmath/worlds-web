@@ -54,6 +54,7 @@ export function worldSceneText(state, world) {
   const focus = state.focus.map(round).join(',');
   if (focus !== d.focus.map(round).join(',')) { parts.push('f=' + focus); }
   if (state.palette !== d.palette) { parts.push('p=' + state.palette); }
+  if (world.decodeTrace && state.trace?.length) { parts.push('path=' + state.trace.flat().map(round).join(',')); }
   return parts.join('&');
 }
 
@@ -67,7 +68,8 @@ export function readWorldScene(text, world) {
     if (value === undefined) { continue; }
     const numbers = value.split(',').map(Number);
     if (numbers.some(n => !Number.isFinite(n))) { continue; }
-    if (key === 'v') {
+    if (key === 'path' && world.decodeTrace) { next.trace = world.decodeTrace(numbers); }
+    else if (key === 'v') {
       numbers.slice(0, 32).forEach((n, i) => { next.values[i] = n; });
     } else if (key === 'c' && numbers.length === 3) {
       next.yaw = clamp(numbers[0], -10000, 10000);
