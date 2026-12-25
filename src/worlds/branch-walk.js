@@ -21,14 +21,6 @@ export function safe(a, b, minimum = clearance) {
   });
 }
 
-function canAdvance(a, b) {
-  if (safe(a, b)) { return true; }
-  // The last sample from an old URL may already be just inside the limit.
-  // It can move out, but must never approach either branch point further.
-  const gap = Math.hypot(Math.abs(a[0]) - 0.5, a[1]);
-  return gap < clearance && gap >= clearance - roundingError && safe(a, b, gap) && safe(b, b);
-}
-
 export function encodeTrace(points) {
   // Keep short links, but preserve both endpoints of any segment whose
   // clearance could be lost in the six-decimal representation.
@@ -47,11 +39,8 @@ export function decodeTrace(numbers) {
   const points = [];
   if (numbers.length % 2 || numbers.length > 2 * limit) { return []; }
   for (let i = 0; i < numbers.length; i += 2) {
-    const a = points.at(-1) ?? start, b = numbers.slice(i, i + 2);
-    // Old links rounded every sample. Scrubbing such a link can also
-    // interpolate a higher-precision point on a rounded segment. Allow
-    // only the maximum coordinate rounding error when reading a path.
-    if (Math.hypot(...b) > 1.351 || !safe(a, b, clearance - roundingError)) { return []; }
+    const b = numbers.slice(i, i + 2);
+    if (Math.hypot(...b) > 1.351 || !safe(points.at(-1) ?? start, b)) { return []; }
     points.push(b);
   }
   return points;
@@ -124,7 +113,7 @@ export function walkGrips(s) {
     x /= scale; y /= scale;
     const b = path.length > 4 && Math.hypot(x - start[0], y) < 0.063 ? start : [x, y];
     const a = path.at(-1) ?? start;
-    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.012 || !canAdvance(a, b)) { return; }
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.012 || !safe(a, b)) { return; }
     path = [...path, b];
     state.trace = path;
     state.values[PATH] = 0;
