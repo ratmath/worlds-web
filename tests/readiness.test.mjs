@@ -18,7 +18,7 @@ import { compileProgram, manageGraphics } from '../src/graphics.js';
 import { RenderQuality, sceneURL } from '../src/site.js';
 
 const root = new URL('../', import.meta.url);
-const worlds = ['menger', 'hyperbolic-plane', 'hyperbolic-space', 'recursive-room', 'escher', 'four-d', 'quaternion-julia', 'topology', 'eversion', 'attractors', 'mandelbrot', 'flatland', 'logistic', 'newton', 'henon', 'chaos-game', 'pendulum', 'penrose', 'knots', 'spherical-space', 'geodesics', 'lorentz', 'apollonian', 'powers-of-ten', 'black-hole', 'hopf', 'gyroid', 'impossible', 'life-tower', 'sphere-packing'];
+const worlds = ['menger', 'hyperbolic-plane', 'hyperbolic-space', 'recursive-room', 'escher', 'four-d', 'quaternion-julia', 'topology', 'eversion', 'attractors', 'mandelbrot', 'flatland', 'logistic', 'newton', 'henon', 'chaos-game', 'pendulum', 'penrose', 'knots', 'riemann', 'curvature', 'spherical-space', 'geodesics', 'lorentz', 'apollonian', 'powers-of-ten', 'black-hole', 'hopf', 'gyroid', 'impossible', 'life-tower', 'sphere-packing'];
 
 for (const name of worlds) {
   test(`${name}: defaults and every tour frame are finite and round-trip`, async () => {

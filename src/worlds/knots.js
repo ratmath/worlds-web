@@ -110,10 +110,46 @@ function isBehind(state) {
   return (relaxed.get(preset(state))?.length ?? 0) <= wanted;
 }
 
+// A pull acts on ambient space, not just on the grabbed vertex. The
+// displacement has Lipschitz constant <= 1.15 / sqrt(e) < 1, so distinct
+// points stay distinct throughout each pull. Reapply these maps in order.
+const PULLS = 2, MAX_PULLS = 7;
+function count(s) {
+  const requested = Math.min(MAX_PULLS, Math.max(0, Math.round(s.values[PULLS])));
+  for (let i = 0; i < requested; i++) {
+    const k = 4 + 4 * i;
+    if (len(s.values.slice(k, k + 3)) < 1e-8) { return i; }
+  }
+  return requested;
+}
+const limited = d => mul(d, Math.min(1, 1.15 / Math.max(1e-8, len(d))));
+export function deform(points, s) {
+  for (let i = 0; i < count(s); ++i) {
+    const k = 3 + 4 * i;
+    const centre = points[Math.min(COUNT - 1, Math.max(0, Math.round(s.values[k])))];
+    const delta = limited(s.values.slice(k + 1, k + 4));
+    points = points.map(p => {
+      const v = sub(p, centre);
+      return add(p, mul(delta, Math.exp(-0.5 * dot(v, v))));
+    });
+  }
+  return points;
+}
+
+function grips(s) {
+  if (count(s) === MAX_PULLS) { return []; }
+  const k = 3 + 4 * count(s);
+  return shape(s).map((point, i) => ({ point, radius: 0.16, move(state, delta) {
+    state.values[PULLS] = count(s) + 1;
+    state.values.splice(k, 4, i, ...limited(delta));
+    state.values.fill(0, k + 4);
+  } }));
+}
+
 function shape(state) {
   const x = shapeOf(preset(state), state.values[RELAX]);
   const reach = Math.max(...x.map(len));
-  return reach > 2.4 ? x.map(p => mul(p, 2.4 / reach)) : x;
+  return deform(reach > 2.4 ? x.map(p => mul(p, 2.4 / reach)) : x, state);
 }
 
 const eye = state => norm(Camera.rotate([0, 0, 1], state.yaw, state.pitch));
@@ -174,7 +210,7 @@ function diagram(c) {
 let pictureCache = { key: '', value: null };
 function picture(state) {
   const x = shape(state);
-  const key = [state.values[KNOT], reached(state), state.yaw, state.pitch].join(',');
+  const key = [...state.values.slice(2), state.values[KNOT], reached(state), state.yaw, state.pitch].join(',');
   if (key !== pictureCache.key) { pictureCache = { key, value: diagram(crossings(x, eye(state))) }; }
   return pictureCache.value;
 }
@@ -262,7 +298,7 @@ const tube = { vertices, indices, revision: '' };
 function mesh(state) {
   const colourKey = state.palette === 1 ? [state.yaw, state.pitch].join(',') : '';
   const x = shape(state);
-  const key = [state.values[KNOT], reached(state), state.palette, colourKey].join('|');
+  const key = [...state.values.slice(2), state.values[KNOT], reached(state), state.palette, colourKey].join('|');
   if (key === tube.revision) { return tube; }
   tube.revision = key;
   const n = x.length;
@@ -319,6 +355,7 @@ defaults.cameraDistance = 7.5;
 
 function showing(base, k, relaxBy, yaw, pitch, palette = 0) {
   const state = copyState(base);
+  state.values.fill(0, PULLS);
   state.values[KNOT] = k;
   state.values[RELAX] = relaxBy;
   state.yaw = yaw;
@@ -515,6 +552,7 @@ export const world = {
       trefoil.`, [
       picker('Knot', KNOT, PRESETS.map(p => p.name)),
       slider('Relax', RELAX, [0, 1], value => Math.round(value * 100) + '%'),
+      slider('Keep pulls', PULLS, [0, MAX_PULLS], x => Math.round(x) + ' of 7', s => s.values.slice(4, 7).some(Boolean)),
       readout('Fewest crossings possible', state => String(PRESETS[preset(state)].crossingNumber)),
     ]),
     group('This picture', `
@@ -544,7 +582,8 @@ export const world = {
     ]),
   ],
   viewNote: `
-    Drag to turn the knot and pinch to zoom. Along the string paints it
+    Grab any strand to pull its neighbourhood. Drag empty space to turn.
+    Keep pulls rewinds up to seven moves. At seven, rewind to make a new move. Along the string paints it
     in a rainbow from start to finish; Three colours paints the arcs of
     this picture with a three-colouring, when there is one.`,
   tour,
@@ -557,7 +596,7 @@ export const world = {
   discreteValues: new Set([KNOT]),
   cameraBacksAwayWhenMoving: false,
   tourKeepsPalette: false,
-  mesh,
+  mesh, grips,
   catchUp: isBehind,
   pitchRange: [-1.5, 1.5],
 };

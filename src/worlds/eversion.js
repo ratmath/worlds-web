@@ -1,7 +1,7 @@
 // Sphere eversion: a sphere turned inside out with no hole and no crease.
 // This is Worlds/Eversion/EversionWorld.swift, without its explorer; the
 // tour's words are copied from it.
-import { newState, copyState, keyframe, slider, toggle, readout, group, Format } from './engine.js';
+import { Camera, newState, copyState, keyframe, slider, toggle, readout, group, Format } from './engine.js';
 import { FRAGMENT } from './shaders/backdrop.js';
 
 // MARK: The eversion
@@ -141,7 +141,6 @@ for (let i = 0, n = 0; i < ROWS; i += 1) {
     n += 6;
   }
 }
-const surface = { vertices, indices };
 // The same triangles, and then the ball's.
 const indicesWithBall = new Uint32Array(indices.length + 6 * BALL_STACKS * BALL_SLICES);
 indicesWithBall.set(indices);
@@ -158,28 +157,47 @@ const surfaceWithBall = { vertices, indices: indicesWithBall };
 let meshProgress = null;
 const ballCentre = [0, 0, 0];
 
-function mesh(state, probe, clock) {
-  const progress = shownProgress(state, clock);
-  if (probe) {
-    // The explorer's point: a small white ball on the surface (a negative
-    // u marks it for the shader).
-    surfaceOnly(progress);
-    point(probe[0] * Math.PI / 180, probe[1] * Math.PI / 180, parameters(progress), ballCentre, 0);
-    for (let i = 0; i <= BALL_STACKS; i += 1) {
-      const theta = -Math.PI / 2 + Math.PI * i / BALL_STACKS;
-      for (let j = 0; j <= BALL_SLICES; j += 1) {
-        const phi = 2 * Math.PI * j / BALL_SLICES;
-        const n = [Math.cos(theta) * Math.cos(phi), Math.sin(theta), Math.cos(theta) * Math.sin(phi)];
-        vertices.set([ballCentre[0] + n[0] * 0.045, ballCentre[1] + n[1] * 0.045, ballCentre[2] + n[2] * 0.045, -1, n[0], n[1], n[2], 0],
-          8 * (VERTEX_COUNT + i * (BALL_SLICES + 1) + j));
-      }
+// Choose a visible handle on the near side, including on the self-intersecting
+// halfway surface. The grip scrubs the regular homotopy in either direction.
+function handle(s) {
+  const m = parameters(s.values[PROGRESS]);
+  const eye = Camera.rotate([0, 0, 1], s.yaw, s.pitch);
+  let score = -Infinity, result;
+  for (let i = -6; i <= 6; i++) {
+    for (let j = 0; j < 24; j++) {
+      const p = [];
+      point(i * Math.PI / 14, j * Math.PI / 12, m, p, 0);
+      const d = p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2];
+      if (d > score) { score = d; result = { point: p, angles: [i * 180 / 14, j * 15] }; }
     }
-    surfaceWithBall.revision = `${progress}|${probe[0]},${probe[1]}`;
-    return surfaceWithBall;
   }
+  return result;
+}
+
+function grips(s) {
+  return [{ point: handle(s).point, radius: 0.15, move(state, d, screen) {
+    state.values[PLAY] = 0;
+    state.values[PROGRESS] = Math.max(0, Math.min(1, s.values[PROGRESS] - (screen ? screen[1] : d[1]) * 0.7));
+  } }];
+}
+
+function mesh(state, probe, clock) {
+  if (!probe) { probe = handle(state).angles; }
+  const progress = shownProgress(state, clock);
+  // The explorer's probe replaces the white grip while open.
   surfaceOnly(progress);
-  surface.revision = progress;
-  return surface;
+  point(probe[0] * Math.PI / 180, probe[1] * Math.PI / 180, parameters(progress), ballCentre, 0);
+  for (let i = 0; i <= BALL_STACKS; i += 1) {
+    const theta = -Math.PI / 2 + Math.PI * i / BALL_STACKS;
+    for (let j = 0; j <= BALL_SLICES; j += 1) {
+      const phi = 2 * Math.PI * j / BALL_SLICES;
+      const n = [Math.cos(theta) * Math.cos(phi), Math.sin(theta), Math.cos(theta) * Math.sin(phi)];
+      vertices.set([ballCentre[0] + n[0] * 0.045, ballCentre[1] + n[1] * 0.045, ballCentre[2] + n[2] * 0.045, -1, n[0], n[1], n[2], 0],
+        8 * (VERTEX_COUNT + i * (BALL_SLICES + 1) + j));
+    }
+  }
+  surfaceWithBall.revision = `${progress}|${probe[0]},${probe[1]}`;
+  return surfaceWithBall;
 }
 
 /** Works the surface out for a progress, unless it already stands. */
@@ -581,7 +599,7 @@ export const world = {
     ]),
   ],
   viewNote: `
-    Drag to turn the surface and zoom to move closer. Gold marks the side
+    Drag the white bead down to turn the sphere inside out or up to reverse. Drag elsewhere to orbit. Gold marks the side
     that began outside and violet the side that began inside, whichever
     way they now face.`,
   tour,
@@ -595,6 +613,6 @@ export const world = {
     return values;
   },
   discreteValues: new Set([PLAY, GRID]),
-  mesh,
+  mesh, grips,
   playback: { play: PLAY, speed: SPEED, value: PROGRESS, rate: 1 / 18, period: 2, bounce: true },
 };

@@ -202,6 +202,41 @@ gallery.html#=xy*4*s:0,0,9
 `src/gallery/logic.js` is `Worlds/Gallery/GalleryWorld.swift`, and
 `src/gallery/shader.js` is `Worlds/Shaders/Gallery.metal`.
 
+## Exploring surfaces by hand
+
+In **Riemann surfaces**, turn the white bead on the input circle. Turn the
+gold bead to move the cut. Compare One branch with Joined sheets at the
+same input. The Path explorer lists both readings every quarter turn.
+One positive turn adds 2πi to the logarithm and exchanges the square roots.
+The cube roots return after three. The surface is a projection of a complex
+graph. The chosen height and the colour together specify the output.
+The logarithm shows a finite part of its infinite cover. The mesh omits a
+small neighbourhood of zero. The cut angle stays between 1° and 359° so the
+positive real starting point always belongs to the chosen branch.
+
+In **Curvature**, drag a bead up to pull or down to push. Move the grips
+with Turn grips and White latitude. Open the explorer and tap the deformed
+surface to measure a local patch. The mesh has shared vertices across its
+seams. Angle deficits divided by vertex area estimate Gaussian curvature.
+Cotangent weights give an estimate of signed mean curvature. The two sums
+of positive and negative deficits measure the total Gaussian curvature
+even when the colours show H. Switching between sphere and torus replaces
+the mesh. Pulling a bead preserves its topology.
+
+In **Knots**, take hold of a strand or drag the background to orbit. Each
+pull is a smooth bounded displacement of nearby space. Its derivative has
+norm at most 1.15 / √e, strictly less than one, so the map obtained by
+adding it to the identity is injective. The tube is a visual approximation
+of the centre line. Keep pulls rewinds up to seven grabs. Rewind one or more
+to take a different route. Try Tangled unknot and Relax, then try the same
+thing with the trefoil.
+
+In **Sphere eversion**, drag the white bead down to advance or up to reverse.
+This follows the smooth eversion, which permits the surface to pass through
+itself. In **Soap films and the gyroid**, choose Catenoid and helicoid.
+Drag the white bead sideways and compare the position and curvature of
+the same material point in the film explorer.
+
 ## The other worlds
 
 | Page | World | Web | Native |
@@ -218,6 +253,8 @@ gallery.html#=xy*4*s:0,0,9
 | `eversion.html` | Sphere eversion | `src/worlds/eversion.js` | `Worlds/Eversion/EversionWorld.swift` |
 | `attractors.html` | Strange attractors | `src/worlds/attractors.js` | `Worlds/Dynamics/AttractorWorld.swift` |
 | `lorentz.html` | Near the speed of light | `src/worlds/lorentz.js` | `Worlds/Relativity/LorentzWorld.swift` |
+| `riemann.html` | Riemann surfaces | `src/worlds/riemann.js` | `Worlds/Surfaces/RiemannWorld.swift` |
+| `curvature.html` | Curvature | `src/worlds/curvature.js` | `Worlds/Surfaces/CurvatureWorld.swift` |
 | `geodesics.html` | Geodesics | `src/worlds/geodesics.js` | `Worlds/Geodesics/GeodesicWorld.swift` |
 | `knots.html` | Knots | `src/worlds/knots.js` | `Worlds/Knots/KnotWorld.swift` |
 | `powers-of-ten.html` | Powers of ten | `src/worlds/powers-of-ten.js` | `Worlds/Zoom/PowersOfTenWorld.swift` |
@@ -273,7 +310,9 @@ world's control groups, the orbit camera, and the renderers for glowing lines an
 triangle meshes. A world is one module exporting an object with the same fields as
 the app's `World`, translated by hand from its Swift file; the tour's words are
 copied. A change to a Swift world needs the same change in its module. The
-explorers and the immersive mode are not part of the web version.
+web explorers use the same coordinates and results. A world can supply
+`grips` to let a pointer grab a specific part of a mesh before falling back
+to camera rotation. The app also displays these meshes in a visionOS volume.
 
 What follows `#` is the scene, written as the numbers that differ from the
 world's defaults: `v` the world's own values, `c` the camera's yaw, pitch and

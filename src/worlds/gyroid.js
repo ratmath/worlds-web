@@ -3,6 +3,7 @@
 // This is Worlds/Topology/GyroidWorld.swift for the web: the same numbers
 // and the same words.
 import { newState, copyState, keyframe, group, Format, picker, slider, toggle } from './engine.js';
+import { Surface, clamp } from './surface-kit.js';
 import { FRAGMENT } from './shaders/gyroid.js';
 
 // Indices into the state's values.
@@ -86,7 +87,25 @@ const meshIndices = (() => {
   return out;
 })();
 const meshVertices = new Float32Array(8 * ALONG * ACROSS);
-let meshShown = null;
+let meshShown = null, bentFilm;
+
+// Follow one material point (u = 0, v = −1.05) under the isometry.
+// Both the metric and K at this point are independent of the bend.
+const vGrip = -1.05;
+const filmK = v => -1 / (0.72 ** 2 * Math.cosh(v) ** 4);
+function filmPoint(bend) {
+  const a = bend * Math.PI / 2;
+  return [0.72 * Math.sin(a) * Math.cosh(vGrip), 0.72 * Math.sin(a) * vGrip, -0.72 * Math.cos(a) * Math.sinh(vGrip)];
+}
+
+function grips(s) {
+  if (isMaze(s)) { return []; }
+  const bend = s.values[MORPH];
+  return [{ point: filmPoint(bend), radius: 0.16, move(state, d, screen) {
+    const amount = screen ? screen[0] : (d[0] - d[2]) / 2;
+    state.values[MORPH] = clamp(bend + amount, 0, 1);
+  } }];
+}
 let meshRevision = 0;
 
 /**
@@ -115,8 +134,13 @@ function mesh(state) {
         ], 8 * (i * ACROSS + j));
       }
     }
+    const film = new Surface();
+    film.vertices = Array.from(meshVertices);
+    film.indices = Array.from(meshIndices);
+    film.ball(filmPoint(morph), 0.07);
+    bentFilm = { ...film.finish(), revision: meshRevision };
   }
-  return { vertices: meshVertices, indices: meshIndices, revision: meshRevision };
+  return bentFilm;
 }
 
 const f4 = x => x.toFixed(4).replace('-', '−');
@@ -146,11 +170,15 @@ const NAMES = ['gyroid', 'P surface', 'D surface'];
 function explorerReport(probe, state) {
   const p0 = [probe[0], probe[1], probe[2]];
   if (!isMaze(state)) {
-    return {
-      headline: 'Choose one of the three endless surfaces',
-      details: ['The catenoid and the helicoid do not split space into two mazes, so there is no side to be on. The explorer works on the first three surfaces.'],
-      tableTitle: '', columns: [], rows: [], markers: [],
-    };
+    const rows = [0, 0.25, 0.5, 0.75, 1].map((f, id) => ({
+      id, cells: [f.toFixed(2), f4(filmK(vGrip)), '0'], workedTitle: 'Bend ' + f.toFixed(2),
+      worked: [['Place in space', Format.vector(filmPoint(f), 3)], ['Local length scale', f4(0.72 * Math.cosh(vGrip))],
+        ['Gaussian curvature', f4(filmK(vGrip))], ['Mean curvature', '0']],
+    }));
+    return { headline: 'At the bead, K = ' + f4(filmK(vGrip)) + ' and H = 0',
+      details: ['The white bead stays at u = 0 and v = −1.05. Its position changes but lengths on the film stay fixed.',
+        'Position ' + Format.vector(filmPoint(state.values[MORPH]), 3) + '. Gaussian curvature is −1 / (0.72² cosh⁴ v).'],
+      tableTitle: 'The same patch during the bend', columns: ['Bend', 'K', 'H'], rows, markers: [] };
   }
   const kind = surfaceIndex(state);
   const level = state.values[LEVEL];
@@ -402,12 +430,12 @@ export const world = {
   viewNote: `
     Drag to turn, zoom to go in through the film, and double-click a
     spot to fly to it. Two mazes paints the two sides of the film in
-    different colours: gold faces one maze, blue the other.`,
+    different colours: gold faces one maze, blue the other. On the bent film, drag the white bead sideways to bend it.`,
   tour,
   explorer,
   discreteValues: new Set([SURFACE, BLOCK, GRID]),
   distance,
-  mesh,
+  mesh, grips,
   shaderValues(state) {
     const v = state.values;
     return [0, 0, v[GRID], 0, surfaceIndex(state), v[LEVEL], v[CELL], v[SOLID], Math.round(v[BLOCK]), v[SIZE], v[FILM]];

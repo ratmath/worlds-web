@@ -374,6 +374,19 @@ void main() {
       : vec3(0.55) + vec3(0.42) * cos(6.2831853 * (vUV.x + 0.05 + vec3(0.0, 0.33, 0.67)));
   }
 
+  // Complex surfaces encode the omitted component of w in colour.
+  // Curvature uses a diverging scale, with pale stone at zero.
+  if (uV0.w > 2.5) {
+    if (marker) {
+      albedo = vUV.x < -2.5 ? vec3(0.04, 0.95, 1.0) : (vUV.x < -1.5 ? vec3(1.0, 0.53, 0.04) : vec3(1.6));
+    } else if (uV0.w < 3.5) {
+      albedo = 0.5 + 0.44 * cos(6.2831853 * (0.77 * vUV.x + vec3(0.16, 0.46, 0.70)));
+    } else {
+      float k = 2.0 * vUV.x - 1.0;
+      albedo = mix(vec3(0.79, 0.84, 0.80), k < 0.0 ? vec3(0.025, 0.25, 0.85) : vec3(1.0, 0.28, 0.045), sqrt(abs(k)));
+    }
+  }
+
   if (!marker && uV0.z > 0.5) {
     // Lines of latitude and longitude, to show how the surface is stretched.
     vec2 grid = abs(fract(vUV * vec2(12.0, 24.0)) - 0.5);
@@ -410,6 +423,39 @@ export function handWords(text) {
   return HAND_WORDS.reduce((words, [from, to]) => words.replace(from, to), String(text));
 }
 const MAX_MARKERS = 96;
+
+// Pick the first grip on a camera ray. Freeze its depth for the entire
+// gesture, so the grabbed point stays under the pointer as the mesh changes.
+export function pickGrip(state, grips, uv) {
+  const eye = Camera.position(state);
+  const rotate = v => Camera.rotate(v, state.yaw, state.pitch);
+  const direction = rotate([uv[0] * 0.72 / 1.65, uv[1] * 0.72 / 1.65, -1]);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let best = Infinity, winner;
+  for (const grip of grips) {
+    const v = grip.point.map((x, i) => x - eye[i]);
+    const depth = dot(v, direction) / dot(direction, direction);
+    const gap = Math.sqrt(Math.max(0, dot(v, v) - depth ** 2 * dot(direction, direction)));
+    const radius = Math.max(grip.radius, depth * 0.025);
+    const score = depth + gap * 2;
+    if (depth > 0 && gap <= radius && score < best) {
+      best = score;
+      const scale = depth * 0.72 / 1.65;
+      winner = (s, x, y) => {
+        const offset = rotate([scale * x, scale * y, 0]);
+        if (grip.planeNormal) {
+          const ray = direction.map((v, i) => v + offset[i] / depth);
+          const denom = dot(grip.planeNormal, ray);
+          if (Math.abs(denom) < 0.05) { return; }
+          const t = dot(grip.planeNormal, offset) / denom;
+          ray.forEach((v, i) => { offset[i] -= t * v; });
+        }
+        grip.move(s, offset, [x, y]);
+      };
+    }
+  }
+  return winner;
+}
 
 const PAGE = `
   <canvas id="view" tabindex="0" role="img"></canvas>
@@ -987,11 +1033,12 @@ export function start(world) {
     // A hand on the picture stops it gliding.
     if (glide) { glide = null; setInteraction('rotation', false); }
     dragSpeed = [0, 0];
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
     try { canvas.setPointerCapture(event.pointerId); } catch { /* a pointer that cannot be captured still drags */ }
     canvas.focus();
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
+      for (const p of pointers.values()) { p.grip = null; }
       pinch = { span: Math.hypot(a.x - b.x, a.y - b.y), origin: state.cameraDistance };
       setInteraction('zoom', true);
     }
@@ -1017,9 +1064,20 @@ export function start(world) {
         return;
       }
       setInteraction('rotation', true);
+      if (world.grips) {
+        const box = canvas.getBoundingClientRect();
+        const uv = Camera.viewPoint(pointer.startX - box.left, pointer.startY - box.top,
+          canvas.clientWidth, canvas.clientHeight, verticalShift);
+        if (uv) { pointer.grip = pickGrip(copyState(state), world.grips(copyState(state)), uv); }
+      }
     }
     const unit = Math.max(Math.min(canvas.clientWidth, canvas.clientHeight) / 2, 1);
     const at = performance.now();
+    if (pointer.grip) {
+      pointer.grip(state, (pointer.x - pointer.startX) / unit, (pointer.startY - pointer.y) / unit);
+      changed();
+      return;
+    }
     const seconds = Math.max(at - lastDragAt, 4) / 1000;
     lastDragAt = at;
     dragSpeed = [0.5 * dragSpeed[0] + 0.5 * dx / unit / seconds, 0.5 * dragSpeed[1] + 0.5 * dy / unit / seconds];

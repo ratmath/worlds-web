@@ -89,6 +89,16 @@ export const REFERENCES = {
     ["Relativistic aberration", "Wikipedia", "https://en.wikipedia.org/wiki/Relativistic_aberration"],
     ["Terrell rotation", "Wikipedia", "https://en.wikipedia.org/wiki/Terrell_rotation"],
   ],
+  "riemann": [
+    ["Riemann surfaces and the logarithm", "MIT OpenCourseWare", "https://ocw.mit.edu/courses/18-04-complex-variables-with-applications-fall-1999/pages/study-materials/riemann-surfaces-the-logarithm/"],
+    ["Branch point", "Wikipedia", "https://en.wikipedia.org/wiki/Branch_point"],
+    ["Riemann surface", "Wikipedia", "https://en.wikipedia.org/wiki/Riemann_surface"],
+  ],
+  "curvature": [
+    ["Gaussian curvature", "Wikipedia", "https://en.wikipedia.org/wiki/Gaussian_curvature"],
+    ["Mean curvature", "Wikipedia", "https://en.wikipedia.org/wiki/Mean_curvature"],
+    ["The Gauss–Bonnet theorem", "Stony Brook Mathematics", "https://math.stonybrook.edu/~tony/whatsnew/column/descartes-0899/descartes7.html"],
+  ],
   "geodesics": [
     ["Geodesic", "Wikipedia", "https://en.wikipedia.org/wiki/Geodesic"],
     ["Gauss–Bonnet theorem", "Wikipedia", "https://en.wikipedia.org/wiki/Gauss%E2%80%93Bonnet_theorem"],
