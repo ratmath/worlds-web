@@ -9,4 +9,11 @@ for (const name of await readdir(root)) {
 }
 await cp(new URL('src/', root), new URL('src/', destination), { recursive: true });
 await cp(new URL('thumbs/', root), new URL('thumbs/', destination), { recursive: true });
+await mkdir(new URL('guides/', destination));
+for (const guide of ['First-Questions', 'Manual']) {
+  for (const extension of ['pdf', 'png']) {
+    const path = 'guides/RatMath-Worlds-' + guide + '.' + extension;
+    await copyFile(new URL(path, root), new URL(path, destination));
+  }
+}
 console.log('Static site prepared in _site/.');

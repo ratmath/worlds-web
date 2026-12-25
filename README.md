@@ -7,6 +7,13 @@ with a card for each world. There is no build step and nothing to install.
 The native app (Swift, SwiftUI and Metal, for macOS, iOS and visionOS) is kept in a
 separate repository; the "Native" file names below refer to it.
 
+## Guides
+
+The homepage links to [First questions](guides/RatMath-Worlds-First-Questions.pdf)
+and the [Illustrated manual](guides/RatMath-Worlds-Manual.pdf). The PDFs open
+separately so a reader can keep an experiment on screen. The public files and
+their previews come from the umbrella repository's guide build.
+
 ## Run it
 
 Serve this folder with any static file server and open it in a browser:

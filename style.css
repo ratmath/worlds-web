@@ -256,7 +256,7 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 .bookmark-dialog { position: fixed; inset: 0; width: min(540px, calc(100vw - 32px)); max-height: 80dvh; margin: auto; }
 .bookmark-dialog::backdrop { background: #000a; }
 .bookmark-dialog a { flex: 1; }
-.start-here { border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin: 24px 0; }
+.start-here { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
 .start-here a { color: var(--accent); }
 #graphics-status { position: fixed; z-index: 20; inset: auto 16px 16px; max-width: 540px; margin: auto; padding: 16px; border-radius: 14px; background: #111827; color: white; box-shadow: 0 8px 32px #0008; }
 #graphics-status p { margin: 0 0 12px; }

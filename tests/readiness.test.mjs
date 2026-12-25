@@ -264,6 +264,18 @@ test('Every JavaScript module parses and every local page asset/link exists', as
   }
 });
 
+test('the homepage links to both printable guides and their previews', async () => {
+  const index = await readFile(new URL('index.html', root), 'utf8');
+  for (const name of ['First-Questions', 'Manual']) {
+    const base = 'guides/RatMath-Worlds-' + name;
+    assert.ok(index.includes('href="' + base + '.pdf"'), name);
+    assert.ok(index.includes('src="' + base + '.png"'), name);
+    const pdf = await readFile(new URL(base + '.pdf', root));
+    assert.equal(pdf.toString('ascii', 0, 5), '%PDF-');
+    assert.ok(pdf.subarray(-64).includes('%%EOF'));
+  }
+});
+
 test('The library says how many 2D worlds there are, and every card has its picture', async () => {
   const { readFile, access } = await import('node:fs/promises');
   const root = new URL('../', import.meta.url);
