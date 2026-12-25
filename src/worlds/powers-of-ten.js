@@ -1,9 +1,7 @@
-// A zoom through forty-three powers of ten that the viewer drives: a string
-// of scenes, each drawn from noise and simple shapes at the scale it is
-// seen, which fade one into the next.
+// A continuous journey through forty-three powers of ten.
 // This is Worlds/Zoom/PowersOfTenWorld.swift for the web: the same numbers
 // and the same words.
-import { newState, copyState, keyframe, group, picker, readout, slider, toggle } from './engine.js';
+import { newState, copyState, keyframe, group, movePad, picker, readout, slider, toggle } from './engine.js';
 import { FRAGMENT } from './shaders/powers-of-ten.js';
 
 // Indices into the state's values.
@@ -18,6 +16,8 @@ const BACK = 7;
 const SQUARE = 8;
 const PAN_X = 9;
 const PAN_Y = 10;
+const DRAG = 11;
+const SKY = 12; // Subject number for the upward-facing camera.
 
 const defaults = newState();
 defaults.values[PACE] = 2;
@@ -29,7 +29,7 @@ defaults.values[BACK] = 1;
 defaults.values[SQUARE] = 1;
 defaults.yaw = 0;
 defaults.pitch = 0;
-defaults.cameraDistance = 0.9;
+defaults.cameraDistance = 1.26;
 
 /** A copy of a state with some of its values and its camera changed. */
 function at(base, values, camera = {}) {
@@ -50,12 +50,16 @@ const SUBJECTS = [
   { name: 'Centre of the Earth', body: 3, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, 6], [18, -8.3], [23, -9.5], [25, -13.3], [24, -14.85], [26, -99]] },
   { name: 'Mars', body: 1, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, 1.6], [17, -4.3], [18, -8.3], [23, -9.5], [25, -13.3], [24, -14.85], [26, -99]] },
   { name: 'The Moon', body: 2, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, 1.6], [17, -4.3], [18, -8.3], [23, -9.5], [25, -13.3], [24, -14.85], [26, -99]] },
+  ...['Mercury', 'Venus', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'].map((name, i) => ({
+    name, body: i + 4, scenes: [[0, 23.4], [1, 18.4], [2, 13.4], [3, 9.3], [4, -99]],
+  })),
+  { name: 'Sky', body: 0, scenes: [[19, -99]] },
 ];
 /** The metres in the unit each scene is drawn in. */
 const UNITS = { 0: 3e24, 1: 5e20, 2: 9.461e15, 3: 1.496e11, 5: 1, 6: 1, 7: 0.001, 8: 3e-5, 9: 1e-5, 10: 1e-6, 11:
   0.001, 12: 4e-5, 13: 5e-6, 14: 5e-7, 15: 1e-8, 16: 0.006, 17: 1, 18: 1, 20: 1e-8, 21: 1e-9, 22:
   1e-10, 23: 1e-9, 24: 1e-15, 25: 1e-10, 26: 1e-15 };
-const RADII = [6.371e6, 3.3895e6, 1.7374e6, 6.371e6];
+const RADII = [6.371e6, 3.3895e6, 1.7374e6, 6.371e6, 2.44e6, 6.052e6, 6.991e7, 5.823e7, 2.536e7, 2.462e7];
 const NAMES = {
   0: 'Threads of galaxies',
   1: 'The Milky Way and its neighbours',
@@ -83,11 +87,108 @@ const NAMES = {
   25: 'One atom',
   26: 'Inside a proton',
 };
-const PLANET_NAMES = ['The Earth', 'Mars', 'The Moon', 'The Earth, cut open'];
+const PLANET_NAMES = ['The Earth', 'Mars', 'The Moon', 'The Earth, cut open', ...SUBJECTS.slice(6, SKY).map(s => s.name)];
 const FACTORS = [1.2, 2, 10, 20, 100];
 
 const clampTo = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
 const subjectOf = state => SUBJECTS[clampTo(Math.round(state.values[SUBJECT]), 0, SUBJECTS.length - 1)];
+
+const lookingUp = state => Math.round(state.values[SUBJECT]) === SKY;
+// All zoom inputs decrease cameraDistance to approach. In the sky, use
+// reciprocal altitude so approaching a cloud means climbing towards it.
+function zoomRange(state) {
+  const { body } = subjectOf(state);
+  return lookingUp(state) ? [1 / 180000, 2] : [body >= 4 ? 0.16 * RADII[body] : 3e-17, 1.2e27];
+}
+
+// Stretch the keyboard flight over 800–3,550 m so the cloud crossing
+// takes about two seconds. Use the inverse of the same curve going back.
+function approach(state, forward) {
+  const d = state.cameraDistance;
+  const amount = 0.052 * forward;
+  if (subjectOf(state).body !== 0) { return clampTo(d * 10 ** -amount, ...zoomRange(state)); }
+  const sign = lookingUp(state) ? -1 : 1;
+  const h = sign * Math.log10(d);
+  const path = h + 3 * clampTo(h - 2.9, 0, 0.65) - sign * amount;
+  const altitude = path - 0.75 * clampTo(path - 2.9, 0, 2.6);
+  return clampTo(10 ** (sign * altitude), ...zoomRange(state));
+}
+
+const canTurn = state => lookingUp(state) || state.cameraDistance > 2e5;
+
+function ends(state) {
+  const [lo, hi] = zoomRange(state).map(Math.log10);
+  if (lookingUp(state)) { return [lo, hi]; }
+  const high = clampTo(state.values[OUTER], lo + 0.1, hi);
+  return [clampTo(state.values[INNER], lo, high - 0.1), high];
+}
+
+// The hand is the origin. Ease the framing back to the whole reader as
+// the view widens. Labels, taps and the shader all use this same offset.
+function offset(state) {
+  const v = state.values, d = state.cameraDistance;
+  const t = clampTo((d - 0.22) / 0.98, 0, 1);
+  const f = Math.round(v[SUBJECT]) === 0 && d > 0.22 ? t * t * (3 - 2 * t) / d : 0;
+  return [v[PAN_X] + 0.25 * f, v[PAN_Y] + 0.76 * f];
+}
+
+function visit(state, subject, distance) {
+  state.values[SUBJECT] = subject;
+  state.values[MOTION] = state.values[PAN_X] = state.values[PAN_Y] = 0;
+  state.yaw = state.pitch = 0;
+  const body = SUBJECTS[subject].body;
+  state.cameraDistance = distance ?? RADII[body] * (body === 7 ? 2.65 : 1.38);
+}
+
+function flip(state, up) {
+  if (lookingUp(state) === up) { return; }
+  visit(state, up ? SKY : 0, up ? 1 / clampTo(state.cameraDistance, 0.5, 180000) : 1 / state.cameraDistance);
+}
+
+const destinations = [
+  ['Look up here', s => flip(s, true)], ['Look down here', s => flip(s, false)],
+  ['Reader', s => visit(s, 0, defaults.cameraDistance)], ['Clouds', s => visit(s, SKY, 1 / 850)],
+  ['Earth', s => visit(s, 0)], ['Earth and Moon', s => visit(s, 0, 4.95e8)],
+  ['The Moon', s => visit(s, 5)], ['Inner planets', s => visit(s, 0, 3.5e11)],
+  ['Solar system', s => visit(s, 0, 5.15e12)], ['Milky Way', s => visit(s, 0, 9e20)],
+  ...[6, 7, 4, 8, 9, 10, 11].map(i => [SUBJECTS[i].name, s => visit(s, i)]),
+];
+
+// Positions match the illustrative circular orbits in ptPlanets and ptBody.
+const orbits = [[6, 0.387, 0.9], [7, 0.723, 4.1], [0, 1, 2.7], [4, 1.524, 2.2],
+  [8, 5.20, 5.6], [9, 9.58, 0.6], [10, 19.2, 3.6], [11, 30.05, 1.7]];
+
+function targets(state) {
+  const d = state.cameraDistance;
+  if (lookingUp(state) || d < 1.7e8 || d > 1.4e13) { return []; }
+  const body = subjectOf(state).body, [ox, oy] = offset(state);
+  const tilt = Math.cos(clampTo(0.75 + state.pitch, -1.44, 1.44));
+  const spot = (subject, x, y) => ({ subject, x: ox + x, y: oy + y * tilt,
+    text: subject === 0 ? 'Earth' : SUBJECTS[subject].name });
+  if (d < 2e9) {
+    if (![0, 2, 3].includes(body)) { return []; }
+    const angle = state.yaw + 0.535, r = (body === 2 ? -1 : 1) * 3.844e8 / d;
+    return [spot(body === 2 ? 5 : 0, 0, 0), spot(body === 2 ? 0 : 5, r * Math.cos(angle), r * Math.sin(angle))];
+  }
+  const projected = orbits.map(([i, a, angle]) => [i, a * Math.cos(angle + state.yaw), a * Math.sin(angle + state.yaw)]);
+  const [, hx, hy] = projected.find(([i]) => SUBJECTS[i].body === body) ?? projected[2];
+  const scale = UNITS[3] / d;
+  const planets = projected.map(([i, x, y]) => spot(i, (x - hx) * scale, (y - hy) * scale));
+  // At the widest views the four inner planets sit within a few pixels
+  // of the Sun. One label opens the inner system for a second selection.
+  if (d < 1.9e12) { return planets; }
+  return [...planets.slice(4), { subject: null, x: ox - hx * scale, y: oy - hy * scale * tilt, text: 'Inner planets' }];
+}
+
+function focusTarget(state, [x, y]) {
+  let nearest, best = 0.16;
+  for (const p of targets(state)) {
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d < best) { best = d; nearest = p; }
+  }
+  if (nearest?.subject === null) { visit(state, 0, 3.5e11); }
+  else if (nearest) { visit(state, nearest.subject); }
+}
 
 /** How many times larger things get in one stretch of time. */
 function factorOf(state) {
@@ -131,11 +232,17 @@ function sceneName(state) {
   const { a, b, share } = scenesAt(state);
   const scene = share > 0.5 ? b : a;
   const { body } = subjectOf(state);
+  if (scene === 19) {
+    const h = 1 / state.cameraDistance;
+    return h < 1200 ? 'Below the clouds' : h < 2800 ? 'Through the clouds' : h < 80000 ? 'Above the clouds' : 'Space';
+  }
   if (scene === 4) {
-    if (state.cameraDistance > 2.4 * RADII[body]) { return `${PLANET_NAMES[body]} and its neighbours`; }
+    if (body >= 4 && state.cameraDistance <= 2.4 * RADII[body]) { return PLANET_NAMES[body]; }
+    if (state.cameraDistance > (body === 7 ? 3 : 2.4) * RADII[body]) { return `${PLANET_NAMES[body]} and its neighbours`; }
     return state.cameraDistance > 0.35 * RADII[body] ? PLANET_NAMES[body] : 'The ground from above';
   }
   if (scene === 18 && body === 3) { return state.cameraDistance > 1e5 ? 'The inner core' : 'Crystals of iron'; }
+  if (scene === 6 && state.values[SUBJECT] === 0 && state.cameraDistance >= 0.35 && state.cameraDistance < 5) { return 'Reader in the meadow'; }
   if (scene === 6 && state.cameraDistance < 0.35) { return ['A hand', 'A plant in the grass', 'A boulder'][Math.round(state.values[SUBJECT])] ?? NAMES[scene]; }
   return NAMES[scene];
 }
@@ -144,7 +251,8 @@ function sceneName(state) {
 function timeLeft(state) {
   const way = Math.round(state.values[MOTION]);
   const power = Math.log10(state.cameraDistance);
-  const left = way === 1 ? power - state.values[INNER] : way === 2 ? state.values[OUTER] - power : state.values[OUTER] - state.values[INNER];
+  const [low, high] = ends(state);
+  const left = way === 1 ? power - low : way === 2 ? high - power : high - low;
   return Math.max(left, 0) / Math.log10(factorOf(state)) * state.values[SECONDS];
 }
 
@@ -154,11 +262,12 @@ function timeText(seconds) {
   return `${(seconds / 3600).toFixed(1)} hours`;
 }
 
-const markedSize = state => (state.values[SQUARE] > 0.5 ? 0.1 : 0);
+const markedSize = state => !lookingUp(state) && state.values[SQUARE] > 0.5 && !targets(state).length ? 0.1 : 0;
 
 function sceneNumbers(scene, state) {
   const { body } = subjectOf(state);
   const w = state.cameraDistance;
+  if (scene === 19) { return { w: 1 / w, turn: 0, size: 0 }; }
   const unit = scene === 4 ? RADII[body] : UNITS[scene];
   // Solid things turn a little as you go in.
   const turn = scene > 19 ? ((0.55 * Math.log(w)) % (2 * Math.PI)) : 0;
@@ -257,14 +366,22 @@ function secondsText(t) {
 function labels(state, size) {
   if (!(size.width > 0 && size.height > 0)) { return []; }
   const short2 = Math.min(size.width, size.height) / 2;
-  const middle = { x: size.width / 2 + state.values[PAN_X] * short2, y: size.height / 2 - (size.verticalShift + state.values[PAN_Y]) * short2 };
+  const [ox, oy] = offset(state);
+  const middle = { x: size.width / 2 + ox * short2, y: size.height / 2 - (size.verticalShift + oy) * short2 };
   const out = [];
   const marked = markedSize(state);
   if (marked > 0) {
     out.push({ text: lengthText(2 * marked * state.cameraDistance), x: middle.x, y: middle.y + marked * short2 + 12 });
   }
   const foot = size.height / 2 - size.verticalShift * short2 + 0.80 * short2;
-  out.push({ text: `${sceneName(state)} · ${lengthText(2 * state.cameraDistance)} across`, x: size.width / 2, y: foot });
+  for (const p of targets(state)) {
+    const x = size.width / 2 + p.x * short2;
+    const y = size.height / 2 - (size.verticalShift + p.y) * short2 + (p.subject === null ? -22 : 16);
+    if (x < 22 || x > size.width - 22 || y < 20 || y > size.height - 8 || Math.abs(y - foot) < 22) { continue; }
+    if (out.every(q => Math.abs(q.x - x) > 65 || Math.abs(q.y - y) > 20)) { out.push({ text: p.text, x, y }); }
+  }
+  const measure = lookingUp(state) ? lengthText(1 / state.cameraDistance) + ' altitude' : lengthText(2 * state.cameraDistance) + ' across';
+  out.push({ text: `${sceneName(state)} · ${measure}`, x: size.width / 2, y: foot });
   return out;
 }
 
@@ -275,14 +392,14 @@ const tour = [
     title: 'One metre',
     body: `
       Someone lies reading on a blanket in a meadow. The view is about
-      two metres wide. The square marks the middle tenth of it, around
-      one hand.
+      two metres across. The square around one hand shows what will
+      fill the view after a tenfold zoom.
 
       In 1957 a Dutch schoolteacher, Kees Boeke, drew a book of pictures
       like this, each ten times wider than the last. Charles and Ray
       Eames made it a film. This one you can stop, turn round, and
       steer.`,
-    tryIt: 'Journey → At the middle',
+    tryIt: 'Camera → Go to → Look up here',
     explore: 'The explorer lists things of every size.',
     build: base => [keyframe(at(base, {}, { cameraDistance: 1.1 }), 3, 2)],
   },
@@ -424,7 +541,7 @@ const explorer = {
   pointTitle: 'Power of ten',
   coordinates: [{ label: 'power', range: [-19, 27] }],
   moveHint: 'Left and right arrows change the power by a tenth, up and down by one.',
-  initialProbe: state => [Math.log10(2 * state.cameraDistance), 0, 0, 0],
+  initialProbe: state => [Math.log10(lookingUp(state) ? 1 / state.cameraDistance : 2 * state.cameraDistance), 0, 0, 0],
   report: probe => explorerReport(probe[0]),
   move: (probe, right, up) => [clampTo(probe[0] + 0.1 * right + up, -19, 27), 0, 0, 0],
 };
@@ -433,27 +550,35 @@ export const world = {
   id: 'powers-of-ten',
   title: 'Powers of ten',
   formula: '10²⁷ m … 1 m … 10⁻¹⁶ m',
-  summary: 'One long zoom, from the farthest galaxies to the quarks in a proton, that you drive yourself. Choose what lies at the middle (skin, a leaf, a rock, the centre of the Earth, Mars or the Moon), how fast to go, and where to turn back.',
+  summary: 'Zoom from the Milky Way to a reader in a meadow and into a single atom. Fly up through the clouds, turn the Earth or visit any planet.',
   fragment: FRAGMENT,
+  textures: ['reader', 'earth', 'moon'].map(name => new URL(`./textures/ten-${name}.jpg`, import.meta.url)),
   defaults,
+  zoomRange,
   cameraDistanceRange: [3e-17, 1.2e27],
   paletteNames: ['Natural', 'Black and white'],
   controlGroups: [
+    group('Camera', `
+      Drag to pan close to the ground or turn in space. Choose Pan to
+      move sideways at any scale. Tap a planet or the Moon to visit.
+      Look up here turns you towards the clouds. Look down here returns
+      to the meadow at the same height. The orbits are illustrative,
+      with enlarged markers for distant planets.`, [
+      { kind: 'destinations', title: 'Go to', options: destinations.map(d => d[0]),
+        choose: (state, index) => destinations[index][1](state), visible: () => true },
+      picker('Drag', DRAG, ['Explore', 'Pan']),
+      movePad('Move'),
+    ]),
     group('Journey', `
-      Choose what is at the middle of the picture. All the journeys
-      share the way out, from the ground to the edge of what can be
-      seen, and all end at an atom, its nucleus and a proton. In between
-      each goes its own way: through a living cell to DNA, through a
-      leaf to the molecule that catches sunlight, through the crystals
-      of a rock, or through the Earth to its core.
-
-      Go in or Go out starts the journey, and it runs by itself. You can
-      also pinch, scroll or use the zoom slider at any time, and it goes
-      on from where you are.`, [
-      picker('At the middle', SUBJECT, ['Skin', 'Leaf', 'Rock', 'Centre of the Earth', 'Mars', 'The Moon']),
+      Follow skin, a leaf, rock, Earth’s core, Mars or the Moon down to
+      atoms and protons. The other planets stop near their surfaces.
+      In the sky, Go in climbs and Go out descends. Pinch or scroll
+      to zoom by hand. The arrow keys pause the automatic journey.`, [
+      picker('At the middle', SUBJECT, SUBJECTS.map(s => s.name)),
       picker('Journey', MOTION, ['Hold still', 'Go in', 'Go out']),
       readout('You are seeing', sceneName),
-      readout('Width of the view', state => lengthText(2 * state.cameraDistance)),
+      { ...readout('Width of the view', state => lengthText(2 * state.cameraDistance)), visible: s => !lookingUp(s) },
+      { ...readout('Altitude', state => lengthText(1 / state.cameraDistance)), visible: lookingUp },
     ]),
     group('Pace', `
       Things grow by the same factor in every stretch of time. The film
@@ -476,9 +601,9 @@ export const world = {
       far to go out; the journey stops there, or turns round and goes
       back if you like.
 
-      The square marks the middle tenth of the picture, as in the film:
-      when you go in by ten times, it fills the view. Its width is
-      written under it.`, [
+      The square marks a tenth of the picture around the target.
+      Zoom in tenfold to fill the view with that area. At orbital
+      scales the planet names take its place.`, [
       slider('Come as close as', INNER, [-16.4, 8], value => lengthText(2 * 10 ** value)),
       slider('Go out as far as', OUTER, [-8, 27], value => lengthText(2 * 10 ** value)),
       toggle('Turn back at the ends', BACK),
@@ -486,20 +611,19 @@ export const world = {
     ]),
   ],
   viewNote: `
-    Pinch, scroll or use the slider to zoom by hand, and drag to move
-    the picture a little. Every scene is drawn by the computer from
-    what is known; none is a photograph. Colours of things smaller
-    than a wave of light are chosen, since such things have none.`,
+    ↑ approaches and ↓ backs away. E looks up and Q looks down.
+    The reader is an illustration. Earth and the Moon use NASA maps.
+    The clouds, lighting and microscopic scenes are simulations.`,
   tour,
   explorer,
-  discreteValues: new Set([SUBJECT, MOTION, PACE, BACK, SQUARE]),
+  discreteValues: new Set([SUBJECT, MOTION, PACE, BACK, SQUARE, DRAG]),
   labels,
   shaderValues(state) {
     const { a, b, share } = scenesAt(state);
     const { body } = subjectOf(state);
     const one = sceneNumbers(a, state), two = sceneNumbers(b, state);
     const v = state.values;
-    return [a, one.w, b, two.w, share, body, Math.round(v[SUBJECT]), markedSize(state), v[PAN_X], v[PAN_Y], one.turn, one.size, two.turn, two.size];
+    return [a, one.w, b, two.w, share, body, Math.round(v[SUBJECT]), markedSize(state), ...offset(state), one.turn, one.size, two.turn, two.size];
   },
   /** Takes the zoom on by some seconds, and says whether it moved. */
   advance(state, dt) {
@@ -508,7 +632,7 @@ export const world = {
     if (way === 0) { return false; }
     const step = Math.log10(factorOf(state)) * dt / Math.max(v[SECONDS], 0.1);
     let power = Math.log10(state.cameraDistance) + (way === 1 ? -step : step);
-    const low = Math.min(v[INNER], v[OUTER] - 0.1), high = v[OUTER];
+    const [low, high] = ends(state);
     if (way === 1 && power <= low) {
       power = low;
       v[MOTION] = v[BACK] > 0.5 ? 2 : 0;
@@ -520,12 +644,26 @@ export const world = {
     return true;
   },
   drag(state, probe, dx, dy) {
-    state.values[PAN_X] = clampTo(state.values[PAN_X] + 2 * dx, -0.8, 0.8);
-    state.values[PAN_Y] = clampTo(state.values[PAN_Y] - 2 * dy, -0.8, 0.8);
+    const mode = Math.round(state.values[DRAG]);
+    if (mode !== 1 && canTurn(state)) {
+      state.yaw += 3.4 * dx;
+      state.pitch = clampTo(state.pitch + 3.4 * dy, -1.45, 1.45);
+    } else {
+      state.values[PAN_X] = clampTo(state.values[PAN_X] + 2 * dx, -4, 4);
+      state.values[PAN_Y] = clampTo(state.values[PAN_Y] - 2 * dy, -4, 4);
+    }
   },
+  step(state, probe, forward, right, up) {
+    if (up) { flip(state, up > 0); }
+    state.values[MOTION] = 0;
+    if (canTurn(state)) { state.yaw += 0.075 * right; }
+    else { state.values[PAN_X] = clampTo(state.values[PAN_X] - 0.055 * right, -4, 4); }
+    if (forward) { state.cameraDistance = approach(state, forward); }
+  },
+  stepHint: '↑ approaches, ↓ backs away. ← → turn or pan. E looks up, Q looks down.',
+  tap: focusTarget,
   resetView(state) {
-    state.values[PAN_X] = 0;
-    state.values[PAN_Y] = 0;
+    visit(state, lookingUp(state) || subjectOf(state).body >= 4 ? 0 : Math.round(state.values[SUBJECT]), defaults.cameraDistance);
   },
   cameraBacksAwayWhenMoving: false,
   unhurried: true,

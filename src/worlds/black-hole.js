@@ -54,16 +54,28 @@ function follow(b, path = false) {
   const points = [];
   const h = 0.004;
   let nearest = FAR;
-  let fell = false;
+  const fell = b < CRITICAL;
   for (let i = 0; i < 12000; i += 1) {
     if (path && i % 12 === 0) { points.push([-Math.cos(phi) / u, Math.sin(phi) / u]); }
     nearest = Math.min(nearest, 1 / u);
-    if (u >= 1) { fell = true; break; }
+    if (u >= 1 || (b === CRITICAL && u > 2 / 3 - 1e-5)) { break; }
     if (i > 10 && du < 0 && u <= 1 / FAR) { break; }
+    // Tiny energy errors can send the ray across the capture threshold.
+    // Take a fourth-order Runge–Kutta step for (u, du/dφ). At the
+    // threshold stop on the limiting orbit before roundoff drives it away.
     const force = w => 1.5 * w * w - w;
-    const half = du + 0.5 * h * force(u);
-    u = Math.max(u + h * half, 1e-4);
-    du = half + 0.5 * h * force(u);
+    const a1 = force(u), v2 = du + 0.5 * h * a1;
+    const a2 = force(u + 0.5 * h * du), v3 = du + 0.5 * h * a2;
+    const a3 = force(u + 0.5 * h * v2), v4 = du + h * a3;
+    const a4 = force(u + h * v3);
+    const next = u + h * (du + 2 * v2 + 2 * v3 + v4) / 6;
+    if (du < 0 && next < 1 / FAR) {
+      phi += h * (u - 1 / FAR) / (u - next);
+      u = 1 / FAR;
+      break;
+    }
+    u = next;
+    du += h * (a1 + 2 * a2 + 2 * a3 + a4) / 6;
     phi += h;
   }
   if (path) { points.push([-Math.cos(phi) / u, Math.sin(phi) / u]); }
@@ -103,7 +115,7 @@ function explorerReport(b, row) {
     connectsToNext: i + 1 < shown.length,
   }));
   return {
-    headline: f.fell ? 'It falls in'
+    headline: b === CRITICAL ? 'It approaches the circular orbit at 1.5 radii' : f.fell ? 'It falls in'
       : (f.bent > 2 * Math.PI ? 'It goes right round the hole, and gets away' : `It gets away, bent by ${degrees(f.bent)}`),
     details: [
       `The light sets out from far to the left, aimed to miss the centre by ${b.toFixed(3)} radii.`,

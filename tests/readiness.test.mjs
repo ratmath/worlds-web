@@ -320,3 +320,118 @@ test('powers of ten: the pace is a factor in so many seconds, and the ends hold'
     }
   }
 });
+
+test('powers of ten: approach works both ways, pans and tilted planet hits agree with the labels', async () => {
+  const { world } = await import('../src/worlds/powers-of-ten.js');
+  const menu = world.controlGroups.flatMap(g => g.controls).find(c => c.kind === 'destinations');
+  const s = copyState(world.defaults);
+  const go = name => menu.choose(s, menu.options.indexOf(name));
+  const step = (forward, up = 0) => world.step(s, null, forward, 0, up);
+  const view = { width: 1200, height: 800, verticalShift: 0 };
+  const caption = () => world.labels(s, view).at(-1).text;
+  for (const name of menu.options) {
+    go(name);
+    assert.ok(world.shaderValues(s).every(Number.isFinite), name);
+    const [lo, hi] = world.zoomRange(s);
+    assert.ok(s.cameraDistance >= lo && s.cameraDistance <= hi, name);
+  }
+  go('Reader');
+  step(0, 1);
+  assert.equal(world.shaderValues(s)[0], 19);
+  assert.equal(world.shaderValues(s)[1], world.defaults.cameraDistance);
+  step(85);
+  assert.match(caption(), /Through the clouds.*altitude/);
+  step(17);
+  assert.match(caption(), /Above the clouds/);
+  assert.match(world.labels(readWorldScene(worldSceneText(s, world), world), view).at(-1).text, /Above the clouds/);
+  step(-102);
+  step(0, -1);
+  assert.ok(Math.abs(s.cameraDistance - world.defaults.cameraDistance) < 1e-9);
+  const tap = name => {
+    const p = world.labels(s, view).find(label => label.text === name);
+    assert.ok(p, name);
+    world.tap(s, [(p.x - 600) / 400, (400 - p.y) / 400]);
+  };
+  go('Earth and Moon');
+  world.drag(s, null, 0.21, -0.13);
+  tap('The Moon');
+  assert.equal(world.shaderValues(s)[5], 2);
+  go('Solar system');
+  tap('Inner planets');
+  assert.equal(s.cameraDistance, 3.5e11);
+  go('Solar system');
+  world.drag(s, null, -0.1, 0.05);
+  tap('Saturn');
+  assert.equal(world.shaderValues(s)[5], 7);
+  step(100);
+  assert.equal(s.cameraDistance, world.zoomRange(s)[0]);
+  go('Milky Way');
+  s.values[11] = 1;
+  world.drag(s, null, 0.5, -0.25);
+  assert.deepEqual(world.shaderValues(s).slice(8, 10), [1, 0.5]);
+  assert.equal(s.yaw, 0);
+  assert.equal(s.pitch, 0);
+});
+
+test('Life Tower counts the simulated neighbours just beyond the visible board', async () => {
+  const { world } = await import('../src/worlds/life-tower.js');
+  const state = copyState(world.defaults);
+  state.values[0] = 3;
+  const rows = world.explorer.report([0, 30, 6, 0], state, 0).rows;
+  assert.deepEqual(rows[0].cells, ['6', 'dead', '3', 'alive']);
+  for (const [x, z] of [[0, 30], [0, 0], [63, 15], [55, 63], [12, 0]]) {
+    for (let start = 0; start < 159; start += 9) {
+      const { rows } = world.explorer.report([x, z, start, 0], state, 0);
+      for (let i = 1; i < rows.length; i++) { assert.equal(rows[i - 1].cells[3], rows[i].cells[1]); }
+    }
+  }
+});
+
+test('Hopf and Gyroid explorers handle projection poles and critical points', async () => {
+  const { world: hopf } = await import('../src/worlds/hopf.js');
+  assert.equal(hopf.explorer.report([-90, 0, 0, 0]).rows[2].cells[2], '∞');
+  assert.match(hopf.explorer.report([-89.9, 0, 0, 0]).headline, /radius/);
+  const { world } = await import('../src/worlds/gyroid.js');
+  const s = copyState(world.defaults);
+  s.values[0] = 1;
+  const report = world.explorer.report([0, 0, 0, 0], s);
+  assert.equal(report.headline, 'In the first maze');
+  assert.doesNotMatch(report.details.join(' '), /NaN|Infinity/);
+});
+
+test('lifting or shrinking a regular packing changes its contact count and volume fraction', async () => {
+  const { world } = await import('../src/worlds/sphere-packing.js');
+  const state = copyState(world.defaults);
+  const report = () => world.explorer.report([0, 0, 0, 0], state);
+  for (const [kind, touching, lifted] of [[2, 6, 4], [3, 8, 0], [4, 12, 6], [5, 12, 6]]) {
+    state.values[0] = kind;
+    state.values[7] = state.values[3] = 0;
+    assert.equal(report().rows.length, 6);
+    assert.equal(report().headline, `In the full lattice it touches ${touching} others`);
+    state.values[7] = 1 / 3;
+    assert.equal(report().headline, `In the full lattice it touches ${lifted} others`);
+    if (kind === 2) { assert.match(report().details[1], /26\.18%/); }
+    state.values[3] = 0.25;
+    assert.match(report().headline, /touches 0 others/);
+  }
+});
+
+test('the critical light ray approaches 1.5 radii and either side takes the correct path', async () => {
+  const { world } = await import('../src/worlds/black-hole.js');
+  const report = delta => world.explorer.report([1.5 * Math.sqrt(3) + delta, 0, 0, 0], world.defaults, 0);
+  const last = delta => Math.hypot(...report(delta).markers.at(-1).position);
+  assert.ok(last(-1e-7) <= 1);
+  assert.ok(Math.abs(last(0) - 1.5) < 0.0001);
+  assert.match(report(0).headline, /circular orbit/);
+  assert.ok(Math.abs(last(1e-7) - 30) < 1e-8);
+});
+
+test('all three impossible objects separate away from the initial eye position', async () => {
+  const { world } = await import('../src/worlds/impossible.js');
+  const state = copyState(world.defaults);
+  for (let i = 0; i < 3; i++) {
+    state.values[0] = i;
+    assert.match(world.explorer.report([0, 0, 0, 0], state).headline, /ends meet/);
+    assert.match(world.explorer.report([20, 0, 0, 0], state).headline, /apart/);
+  }
+});

@@ -80,6 +80,7 @@ export function readWorldScene(text, world) {
     }
   }
   next.values = validateWorldValues(next.values, world);
+  if (world.zoomRange) { next.cameraDistance = clamp(next.cameraDistance, ...world.zoomRange(next)); }
   return next;
 }
 

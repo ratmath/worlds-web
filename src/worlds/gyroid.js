@@ -174,20 +174,31 @@ function explorerReport(probe, state) {
         ['the sum, less the level', f4(f)],
         ['steepest direction', Format.vector(g, 4)],
         ['how steep, squared', f4(g2)],
-        ['next place = place − sum × direction ⁄ steepness²', Format.vector(next, 4)],
+        ['next place = place − sum × direction ⁄ max(steepness², 0.05)', Format.vector(next, 4)],
       ],
       note: 'Each step goes as far as would reach zero if the sum went on changing at the same rate.',
     });
     foot = next;
   }
+  // A critical point can leave every iterate at the starting point. Only
+  // measure a displacement and curvature after reaching a regular level.
+  if (Math.abs(field(foot, kind) - level) > 1e-5 || size3(gradient(foot, kind)) < 1e-6) {
+    return {
+      headline: Math.abs(value - level) < 1e-5 ? 'On a singular point of the film'
+        : `In the ${value > level ? 'first' : 'second'} maze`,
+      details: ['The steps did not reach a regular point on the film. Move the probe slightly to estimate distance and curvature.'],
+      tableTitle: 'Walking to the film', columns: ['step', 'place', 'sum'], rows,
+      markers: [{ position: p0, size: 1.1, color: [1, 1, 1] }],
+    };
+  }
   const [k1, k2] = bending(foot, kind);
   const near = size3(foot.map((x, q) => x - start[q])) / k;
   return {
     headline: Math.abs(value - level) < 0.002 ? 'On the film'
-      : `In the ${value > level ? 'first' : 'second'} maze, ${near.toFixed(3)} from the film`,
+      : `In the ${value > level ? 'first' : 'second'} maze, about ${near.toFixed(3)} from the film`,
     details: [
       `The sum here is ${f4(value)}. It is above the level in one maze of the ${NAMES[kind]} and below it in the other, and no path leads between them except through the film.`,
-      `Where the film is nearest it bends by ${f4(k1 * k)} one way and ${f4(k2 * k)} the other. In a true soap film the two cancel exactly; this formula comes close.`,
+      `At the point we reached, the film bends by ${f4(k1 * k)} one way and ${f4(k2 * k)} the other. In a true soap film the two cancel exactly; this formula comes close.`,
     ],
     tableTitle: 'Walking to the film', columns: ['step', 'place', 'sum'], rows,
     markers: [

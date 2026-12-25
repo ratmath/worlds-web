@@ -14,6 +14,9 @@ vec2 saturate(vec2 x) { return clamp(x, 0.0, 1.0); }
 vec3 saturate(vec3 x) { return clamp(x, 0.0, 1.0); }
 bool isfinite(float x) { return !(isnan(x) || isinf(x)); }
 
+uniform highp sampler2D uPicture2;
+uniform highp sampler2D uPicture1;
+uniform highp sampler2D uPicture0;
 uniform vec4 markers[192];
 
 
@@ -220,15 +223,15 @@ vec2 wViewCoordinates(vec4 position, vec4 resolutionAndCone, inout vec2 screen) 
 // One long zoom, from the whole of the universe that can be seen down to the
 // quarks in a proton. No picture can hold both ends, so the way is cut into
 // scenes, each good for a few powers of ten, and one fades into the next.
-// Every scene is drawn from noise and simple shapes as it is needed, so none
-// is ever a photograph enlarged too far.
+// Three local colour maps anchor the reader, Earth and Moon. Surface detail,
+// microscopic views and the cloud volume take over at closer scales.
 //
 // The world says which two scenes are showing and how much of each. Every
 // scene measures in a unit of its own: x is the place in the picture in that
 // unit, and w is half the width of the view.
 //
 // v[0]: scene, w for it, second scene, w for it
-// v[1]: share of the second scene, body (0 Earth, 1 Mars, 2 Moon, 3 Earth cut open), subject, size of the marked square (0 none)
+// v[1]: share of the second scene, body (0 Earth, 1 Mars, 2 Moon, 3 Earth cut open, 4–9 other planets), subject, size of the marked square (0 none)
 // v[2]: offset of the view (x, y), turn for solid scenes, base two log of the width for the body
 // v[3]: the same for the second scene: turn, log; then unused
 
@@ -317,11 +320,6 @@ float ptSegment(vec2 p, vec2 a, vec2 b) {
     vec2 d = b - a;
     float t = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0);
     return length(p - a - d * t);
-}
-
-float ptSmoothMin(float a, float b, float k) {
-    float h = max(k - abs(a - b), 0.0) / k;
-    return min(a, b) - 0.25 * h * h * k;
 }
 
 // MARK: - Sky
@@ -416,7 +414,10 @@ vec3 ptUniverse(vec2 x, float w, float px) {
 
 // 1: the Milky Way, in units of its radius (5 × 10²⁰ metres), the Sun at the
 // centre of the picture, and the other galaxies round about.
-vec3 ptMilkyWay(vec2 x, float w, float px, vec2 uv, float pixel) {
+vec3 ptMilkyWay(vec2 x, float w, float px, vec2 uv, float pixel, vec2 orbit) {
+    float inclination = clamp(0.72 + orbit.y, -1.48, 1.48);
+    x = ptTurn(x, -orbit.x);
+    x.y /= max(0.095, cos(inclination));
     vec3 color = vec3(0.003, 0.004, 0.010);
     // Other galaxies, thinner on the ground the nearer they are.
     for (int k = 0; k < 3; ++k) {
@@ -442,7 +443,8 @@ vec3 ptMilkyWay(vec2 x, float w, float px, vec2 uv, float pixel) {
     if (length(m31) < 2.2) { color += ptGalaxy(m31 * vec2(0.62, 2.2), 1.0, 1.0); }
 
     // Our own, lying a little aslant, with the Sun half way out.
-    vec2 p = ptTurn(x + vec2(0.40, -0.26), 0.35) * vec2(1.0, 1.35);
+    vec2 p = ptTurn(x + vec2(0.40, -0.26), 0.35);
+    color += ptStars(uv + orbit * 0.24, 6.2, pixel, 0.58) * 0.62;
     float r = length(p);
     if (r < 1.4) {
         float a = atan2(p.y, p.x);
@@ -456,6 +458,10 @@ vec3 ptMilkyWay(vec2 x, float w, float px, vec2 uv, float pixel) {
         vec3 arm = mix(vec3(1.0, 0.80, 0.58), vec3(0.50, 0.66, 1.0), smoothstep(0.12, 0.55, r));
         vec3 light = arm * disc * (0.55 + 2.3 * pow(major, 2.5) + 0.8 * pow(minor, 3.0)) * max(cloud + 0.35, 0.05);
         light *= mix(0.30, 1.0, lane);
+        float clouds = ptFbm(p * 31.0, 5, px * 31.0);
+        float dust = smoothstep(0.10, 0.56, 0.45 * cloud + 0.55 * clouds);
+        light *= mix(vec3(0.82, 0.92, 1.18), vec3(0.35, 0.16, 0.09), dust * major);
+        light += vec3(0.4, 0.66, 1.0) * pow(ptNoise(p * 138.0), 9.0) * 4.8 * major * disc;
         vec2 bar = ptTurn(p, -0.55) * vec2(1.0, 2.6);
         light += vec3(1.0, 0.82, 0.56) * (2.4 * exp(-11.0 * length(bar)) + 0.9 * exp(-5.5 * r));
         // Clouds of glowing hydrogen along the arms.
@@ -466,6 +472,9 @@ vec3 ptMilkyWay(vec2 x, float w, float px, vec2 uv, float pixel) {
         vec2 speck = floor(uv / (1.6 * pixel));
         light *= 1.0 + grains * 1.4 * (pow(ptHash(speck + 3.0), 6.0) * 3.0 - 0.3);
         color += light * mix(1.35, 0.50, smoothstep(0.5, 0.02, w));
+        float edgeOn = smoothstep(1.03, 1.46, abs(inclination));
+        float laneHeight = abs(x.y - 0.26) + 0.05 * clouds;
+        color *= 1.0 - 0.72 * edgeOn * exp(-8.0 * laneHeight);
     }
     return color;
 }
@@ -491,12 +500,14 @@ vec3 ptNearStars(vec2 uv, float w, float px, float pixel) {
 }
 
 // 3: the solar system, in units of the Earth's distance from the Sun.
-vec3 ptPlanets(vec2 x, float w, float px, vec2 uv, float pixel, int body) {
-    vec3 color = ptStars(uv, 7.4, pixel, 0.5) * 0.55 + vec3(0.002, 0.003, 0.007);
-    float tilt = 2.1;
-    // Where the body at the centre of the picture stands on its orbit.
-    float home = body == 1 ? 1.524 : 1.0;
-    float angle = body == 1 ? 2.2 : 2.7;
+vec3 ptPlanets(vec2 x, float w, float px, vec2 uv, float pixel, int body, vec2 orbit) {
+    vec3 color = ptStars(uv + orbit * 0.24, 7.4, pixel, 0.5) * 0.55 + vec3(0.002, 0.003, 0.007);
+    float tilt = 1.0 / cos(clamp(0.75 + orbit.y, -1.44, 1.44));
+    // The same orbits and viewing angles as the labels and hit targets.
+    float home = body == 1 ? 1.524 : (body == 4 ? 0.387 : (body == 5 ? 0.723 :
+        (body == 6 ? 5.20 : (body == 7 ? 9.58 : (body == 8 ? 19.2 : (body == 9 ? 30.05 : 1.0))))));
+    float angle = orbit.x + (body == 1 ? 2.2 : (body == 4 ? 0.9 : (body == 5 ? 4.1 :
+        (body == 6 ? 5.6 : (body == 7 ? 0.6 : (body == 8 ? 3.6 : (body == 9 ? 1.7 : 2.7)))))));
     vec2 here = home * vec2(cos(angle), sin(angle));
     vec2 p = vec2(x.x, x.y * tilt) + here;
     float r = length(p);
@@ -505,28 +516,39 @@ vec3 ptPlanets(vec2 x, float w, float px, vec2 uv, float pixel, int body) {
             : (i == 4 ? 5.20 : (i == 5 ? 9.58 : (i == 6 ? 19.2 : 30.05))))));
         float at = i == 0 ? 0.9 : (i == 1 ? 4.1 : (i == 2 ? 2.7 : (i == 3 ? 2.2
             : (i == 4 ? 5.6 : (i == 5 ? 0.6 : (i == 6 ? 3.6 : 1.7))))));
+        at += orbit.x;
         vec3 tint = i == 0 ? vec3(0.70, 0.64, 0.58) : (i == 1 ? vec3(0.95, 0.85, 0.62)
             : (i == 2 ? vec3(0.40, 0.65, 1.0) : (i == 3 ? vec3(1.0, 0.45, 0.25)
             : (i == 4 ? vec3(0.95, 0.75, 0.55) : (i == 5 ? vec3(0.95, 0.85, 0.60)
             : (i == 6 ? vec3(0.55, 0.90, 0.95) : vec3(0.30, 0.45, 1.0)))))));
         // The slope makes the line as thin across as along.
         float slope = length(vec2(p.x, p.y * tilt)) / max(r, 1e-6);
-        float line = abs(r - a) / (px * slope);
+        float line = abs(r - a) / max(1e-9, px * slope);
         float ahead = fract((at - atan2(p.y, p.x)) / 6.2831853 + 1.0);
-        float seen = smoothstep(1.5, 8.0, a / px * 0.12);
+        float seen = smoothstep(0.85, 2.9, a / px * 0.12);
         color += tint * 0.42 * exp(-line * line * 0.8) * mix(1.0, 0.22, ahead) * seen;
         vec2 q = a * vec2(cos(at), sin(at));
-        float d = length(vec2(p.x - q.x, (p.y - q.y) / tilt)) / px;
-        float size = i > 3 && i < 6 ? 3.2 : 2.2;
-        color += tint * (1.4 * exp(-d * d / (size * size)) + 0.10 * exp(-d / 6.0)) * seen;
+        float radius = max(3.5 * px, w * (i > 3 && i < 6 ? 0.040 : 0.024));
+        vec2 disc = vec2(p.x - q.x, (p.y - q.y) / tilt) / radius;
+        float d = length(disc);
+        color += tint * 0.22 * exp(-1.3 * d) * seen;
+        if (i == 5) {
+            vec2 ring = ptTurn(disc, 0.35) * vec2(1.0, 2.6);
+            color += tint * 0.68 * (1.0 - smoothstep(0.15, 0.38, abs(length(ring) - 1.72))) * seen;
+        }
+        if (d < 1.0) {
+            vec3 n = vec3(disc, sqrt(max(0.0, 1.0 - d * d)));
+            float lit = max(dot(n, normalize(vec3(-q / a, 0.52))), 0.0);
+            color = mix(color, tint * (0.16 + 1.5 * lit), seen);
+        }
     }
     // The belt of asteroids.
     float belt = smoothstep(2.0, 2.5, r) * smoothstep(3.5, 3.0, r);
     color += vec3(0.5, 0.42, 0.34) * belt * step(0.86, ptHash(floor(p / (1.6 * px)))) * 0.28 * smoothstep(0.002, 0.03, px);
     vec2 sun = vec2(-here.x, -here.y / tilt);
     float d = length(x - sun);
-    float disc = d / max(0.00465, 1.6 * px);
-    color += vec3(1.0, 0.90, 0.68) * (2.6 * smoothstep(1.15, 0.85, disc) + 0.55 * exp(-d / (18.0 * px)) + 0.10 * exp(-d / (70.0 * px)));
+    float disc = d / max(0.00465, max(0.026 * w, 2.4 * px));
+    color += vec3(1.0, 0.90, 0.68) * (2.6 * smoothstep(1.15, 0.85, disc) + 0.42 * exp(-d / (0.064 * w)) + 0.07 * exp(-d / (0.22 * w)));
     return color;
 }
 
@@ -587,35 +609,161 @@ float ptGroundHeight(vec2 q, float size, int body, int fine) {
 
 // 4: a planet or a moon, in units of its radius, from far enough to see its
 // neighbours down to the ground.
-vec3 ptBody(vec2 x, float w, float px, vec2 uv, float pixel, int body, float size, bool careful) {
-    vec3 color = ptStars(uv, 7.4, pixel, 0.5) * 0.7 + vec3(0.002, 0.003, 0.007);
+// The maps are stored in sRGB. Explicit mip levels avoid taking derivatives
+// across the longitude seam or across branches between scenes.
+vec4 ptPicture(highp sampler2D pic, vec2 coords, float lod) {
+    return textureLod(pic, coords, lod);
+}
+
+// Interpolate noise between horizontal slices of the volume. Each octave
+// samples its own height as well as its own horizontal position.
+float ptMist(vec3 p) {
+    float z = floor(p.z);
+    float f = fract(p.z);
+    vec2 shift = vec2(31.7, 17.1);
+    float a = ptNoise(p.xy + shift * z);
+    float b = ptNoise(p.xy + shift * (z + 1.0));
+    return mix(a, b, f * f * (3.0 - 2.0 * f));
+}
+
+float ptVapour(vec3 p) {
+    float v = 0.0;
+    float amplitude = 0.62;
+    for (int i = 0; i < 5; ++i) {
+        v += amplitude * (2.0 * ptMist(p) - 1.0);
+        p = vec3(ptTurn(p.xy, 0.71), p.z) * 2.07 + vec3(8.0, 15.4, 1.3);
+        amplitude *= 0.49;
+    }
+    return v;
+}
+
+// Sample in three dimensions so a weather front can cross the poles
+// and longitude seam. Stretch it along latitude and break up its edges.
+float ptCloudCover(vec3 n, float px) {
+    vec3 p = n * vec3(5.0, 9.0, 5.0) + 8.1;
+    float warp = ptVapour(0.72 * p);
+    p.y += 0.47 * warp;
+    p.x += 0.16 * warp;
+    float weather = ptVapour(p);
+    float fine = ptVapour(p * 4.3 + 1.6) * (1.0 - smoothstep(0.01, 0.05, px));
+    float ridges = 1.0 - abs(2.0 * ptMist(8.5 * p) - 1.0);
+    float front = weather + 0.31 * fine + 0.16 * ridges;
+    return smoothstep(0.12, 0.75, front) * (0.59 + 0.27 * fine + 0.14 * ridges);
+}
+
+vec3 ptMappedGlobe(vec3 n, vec3 light, vec2 orbit, float px, bool lunar,
+                            highp sampler2D earth, highp sampler2D moon) {
+    float latitude = clamp((lunar ? 0.0 : -0.65) + 1.55 * orbit.y, -1.57, 1.57);
+    vec3 p = wRotateY(wRotateX(n, latitude), (lunar ? 0.0 : -1.52) - orbit.x);
+    vec2 coords = vec2(atan2(p.x, p.z) / 6.2831853, 0.5 - asin(clamp(p.y, -1.0, 1.0)) / 3.1415927);
+    float footprint = px / max(0.14, n.z);
+    float sun = dot(n, light);
+    float day = smoothstep(-0.16, 0.32, sun);
+    if (lunar) {
+        vec3 rock = ptPicture(moon, coords, max(0.0, log2(163.0 * footprint))).rgb;
+        float dust = ptFbm(p.xy * 105.0, 4, footprint * 105.0);
+        return rock * rock * (0.92 + 0.22 * dust) * (0.048 + 1.35 * pow(max(sun, 0.0), 0.58));
+    }
+    vec3 albedo = ptPicture(earth, coords + vec2(0.5, 0.0), max(0.0, log2(245.0 * footprint))).rgb;
+    float ocean = smoothstep(0.035, 0.14, albedo.b - albedo.g);
+    vec3 sea = vec3(0.004, 0.021, 0.085) + albedo * albedo * vec3(0.3, 0.88, 0.75);
+    vec3 land = albedo * albedo * vec3(1.56, 1.67, 1.36);
+    float cloud = ptCloudCover(p, footprint);
+    float shadow = ptCloudCover(p - vec3(0.003, 0.006, 0.0), footprint);
+    vec3 paint = mix(land, sea, ocean) * (1.0 - 0.45 * shadow);
+    float glint = max(dot(n, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0);
+    paint += vec3(1.0, 0.89, 0.62) * ocean * (0.55 * pow(glint, 185.0) + 0.09 * pow(glint, 23.0));
+    paint = mix(paint, vec3(0.85, 0.91, 1.0), min(1.0, 1.24 * cloud));
+    vec3 color = paint * (0.018 + 1.32 * max(sun, 0.0) + 0.08 * day);
+    float rim = 1.0 - n.z;
+    color += vec3(0.055, 0.31, 0.92) * (0.045 + 0.36 * rim * rim + 0.9 * pow(rim, 7.0)) * day;
+    return color;
+}
+
+// The other worlds are illustrations. Patterns are anchored to the sphere
+// so cloud belts, storms and surface features turn with it.
+vec3 ptOuterBody(vec3 n, vec3 light, vec2 orbit, float px, int body) {
+    vec3 p = wRotateY(wRotateX(n, orbit.y), -orbit.x);
+    if (body == 8) { p = vec3(ptTurn(p.xy, 1.4), p.z); }
+    float dust = ptFbm(p.xy * 13.0 + p.z, 6, 13.0 * px);
+    float warp = ptFbm(p.xy * 4.0 + p.z, 4, px * 4.0);
+    float latitude = p.y + 0.027 * dust + 0.016 * warp;
+    float belts = 0.50 + 0.23 * sin(37.0 * latitude) + 0.14 * sin(85.0 * latitude + 2.0)
+                + 0.07 * sin(181.0 * latitude) + 0.11 * dust;
+    vec3 paint;
+    if (body == 4) {
+        float crater = ptCells(p.xy * 13.0 + p.z, 0.8).x;
+        paint = vec3(0.32, 0.285, 0.25) * (0.82 + 0.6 * dust + 0.21 * warp + 0.23 * smoothstep(0.31, 0.35, crater));
+    } else if (body == 5) {
+        paint = mix(vec3(0.50, 0.24, 0.07), vec3(0.98, 0.80, 0.49), 0.62 + 0.33 * warp + 0.16 * dust);
+    } else if (body == 6) {
+        paint = mix(vec3(0.34, 0.115, 0.052), vec3(0.92, 0.79, 0.63), belts);
+        vec2 spot = (p.xy - vec2(0.26, -0.32)) * vec2(5.2, 9.8);
+        float d = length(spot) + 0.13 * dust;
+        vec3 red = vec3(0.72, 0.20, 0.078) * (0.81 + 0.22 * sin(d * 21.0 + 3.0 * warp));
+        paint = mix(paint, red, (1.0 - smoothstep(0.7, 1.2, d)) * smoothstep(0.0, 0.4, p.z));
+    } else if (body == 7) {
+        paint = mix(vec3(0.45, 0.31, 0.15), vec3(0.94, 0.76, 0.45), 0.44 + 0.45 * belts - 0.23 * p.y);
+    } else {
+        paint = (body == 8 ? vec3(0.22, 0.66, 0.74) : vec3(0.035, 0.16, 0.59)) * (0.77 + 0.35 * belts + 0.12 * warp);
+        if (body == 9) { paint += 0.28 * smoothstep(0.84, 0.97, belts + dust * 0.15); }
+    }
+    float sun = dot(n, light);
+    return paint * (0.038 + 1.24 * max(0.0, sun)) + 0.095 * pow(1.0 - n.z, 3.0) * smoothstep(0.0, 0.6, sun);
+}
+
+vec3 ptBody(vec2 x, float w, float px, vec2 uv, float pixel, int body, float size, bool careful,
+                     vec2 orbit, highp sampler2D earth, highp sampler2D moon) {
+    vec3 color = ptStars(uv + 0.22 * orbit, 7.4, pixel, 0.5) * (0.7 - 0.58 * smoothstep(9.0, 30.0, w)) + vec3(0.002, 0.003, 0.007);
     float r = length(x);
     vec3 light = normalize(vec3(-0.62, 0.48, 0.62));
 
     // The neighbours: the Moon for the Earth, two small moons for Mars, and
     // the Earth for the Moon.
-    if (w > 1.5) {
+    if (body == 7) {
+        vec2 rings = ptTurn(x, 0.34);
+        float opening = clamp(0.34 + 0.55 * orbit.y, -0.8, 0.85);
+        rings.y /= max(0.035, abs(opening));
+        float distance = length(rings);
+        if (distance > 1.23 && distance < 2.32 && (r > 1.0 || rings.y * opening < 0.0)) {
+            float shadow = 1.0 - 0.82 * smoothstep(0.55, 1.5, rings.x) * (1.0 - smoothstep(0.5, 1.0, abs(rings.y + 0.34)));
+            float stripes = 0.61 + 0.16 * sin(65.0 * distance) + 0.11 * sin(187.0 * distance);
+            float alpha = smoothstep(1.23, 1.55, distance) * (1.0 - smoothstep(2.2, 2.32, distance));
+            alpha *= smoothstep(0.012, 0.045, abs(distance - 1.95));
+            return mix(color, vec3(0.88, 0.72, 0.51) * shadow * stripes, alpha);
+        }
+    }
+    if (w > 1.5 && body < 4) {
         for (int k = 0; k < 2; ++k) {
             if (k == 1 && body != 1) { break; }
-            float away = body == 1 ? (k == 0 ? 2.77 : 6.92) : (body == 2 ? 221.0 : 60.3);
+            float away = body == 1 ? (k == 0 ? 2.77 : 6.92) : (body == 2 ? 221.25 : 60.34);
             float big = body == 1 ? 0.004 : (body == 2 ? 3.67 : 0.273);
-            vec2 at = away * (k == 0 ? vec2(0.86, 0.26) : vec2(-0.62, -0.40));
-            vec2 path = vec2(x.x, x.y * 1.96);
+            float angle = orbit.x + (k == 0 ? 0.535 : 3.81) + (body == 2 ? 3.14159265 : 0.0);
+            float tilt = cos(clamp(0.75 + orbit.y, -1.44, 1.44));
+            vec2 at = away * vec2(cos(angle), sin(angle) * tilt);
+            vec2 path = vec2(x.x, x.y / tilt);
             float ring = length(path);
-            float slope = length(vec2(path.x, path.y * 1.96)) / max(ring, 1e-6);
+            float slope = max(1.0, length(vec2(path.x, path.y / tilt)) / max(ring, 1e-6));
             float line = (ring - away) / (px * slope);
             color += vec3(0.35, 0.42, 0.55) * 0.30 * exp(-line * line) * smoothstep(20.0, 60.0, away / px);
-            vec2 d = (x - at) / max(big, 1.3 * px);
+            float marker = max(big, max(3.5 * px, (body == 2 ? 0.052 : 0.030) * w));
+            vec2 d = (x - at) / marker;
             float l = length(d);
             if (l < 1.0) {
                 vec3 n = vec3(d, sqrt(1.0 - l * l));
-                vec3 tone = body == 2 ? mix(vec3(0.05, 0.16, 0.42), vec3(0.85), smoothstep(0.45, 0.7, ptNoise(d * 3.0 + 4.0)))
-                    : vec3(0.55, 0.53, 0.50) * (0.7 + 0.5 * ptNoise(d * 4.0));
-                color = tone * (0.03 + 1.3 * max(dot(n, light), 0.0));
+                color = body == 1 ? vec3(0.55, 0.53, 0.50) * (0.1 + max(dot(n, light), 0.0))
+                    : ptMappedGlobe(n, light, orbit, px / marker, body != 2, earth, moon);
             }
         }
     }
 
+    // A minimum marker size keeps the home body identifiable at lunar distances.
+    if (w > 19.0 && body < 4) {
+        float marker = max(1.0, w * (body == 2 ? 0.030 : 0.052));
+        x /= marker;
+        px /= marker;
+        r /= marker;
+    }
     bool airy = body == 0 || body == 3;
     float haze = airy ? 0.022 : (body == 1 ? 0.014 : 0.0);
     if (r > 1.0) {
@@ -629,6 +777,7 @@ vec3 ptBody(vec2 x, float w, float px, vec2 uv, float pixel, int body, float siz
     float up = sqrt(max(1.0 - r * r, 0.0));
     vec3 normal = vec3(x, up);
 
+    if (body >= 4) { return ptOuterBody(normal, light, orbit, px, body); }
     if (body == 3) {
         // Cut open through the middle: crust, mantle, the liquid outer core
         // and the solid inner core.
@@ -652,9 +801,16 @@ vec3 ptBody(vec2 x, float w, float px, vec2 uv, float pixel, int body, float siz
         }
     }
 
+    float mapped = body == 1 ? 0.0 : smoothstep(0.045, 0.23, w);
+    vec3 globe = vec3(0.0);
+    if (mapped > 0.0) {
+        globe = ptMappedGlobe(normal, light, orbit, px, body == 2, earth, moon);
+        if (mapped >= 1.0) { return globe; }
+    }
     // Along the ground from the centre of the picture, in views.
     float stretch = r > 1e-3 ? asin(min(r, 1.0)) / r : 1.0;
     vec2 q = uv * stretch;
+    if (body == 1) { q = ptTurn(q, -orbit.x) + vec2(0.0, orbit.y); }
     int fine = careful ? 8 : 6;
     // Toward the edge of the disc the ground is seen aslant.
     float flatness = max(up, 0.12);
@@ -732,7 +888,7 @@ vec3 ptBody(vec2 x, float w, float px, vec2 uv, float pixel, int body, float siz
         float rim = pow(1.0 - up, 3.0);
         color += vec3(0.62, 0.36, 0.22) * 0.45 * rim * smoothstep(-0.1, 0.5, dot(normal, light));
     }
-    return color;
+    return mix(color, globe, mapped);
 }
 
 // MARK: - Surfaces, lit from the side
@@ -926,159 +1082,6 @@ vec3 ptSkinLight(vec3 paint, vec3 smooth3, vec3 n, float gloss, float shade, flo
     return color + vec3(1.0, 0.97, 0.92) * sheen * 0.16 + vec3(0.40, 0.50, 0.65) * edge * open * 0.35;
 }
 
-// MARK: - A hand, as a solid. In centimetres, palm down on the blanket, with
-// the middle of its back at the origin and the blanket at z = 0.
-
-float ptCone(vec3 p, vec3 a, vec3 b, float ra, float rb) {
-    vec3 d = b - a;
-    float t = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0);
-    return length(p - a - d * t) - mix(ra, rb, t);
-}
-
-// The joints of a finger, from the thumb (0) to the little finger (4): the
-// knuckle, the middle joint, the last joint and the tip, with radii in w.
-void ptFinger(int i, inout vec4 a, inout vec4 b, inout vec4 c, inout vec4 d) {
-    if (i == 0) {
-        a = vec4(-4.55, -1.15, 1.75, 1.18); b = vec4(-5.95, 1.55, 1.60, 1.02);
-        c = vec4(-6.40, 2.90, 1.42, 1.00); d = vec4(-6.72, 4.30, 1.12, 0.82);
-    } else if (i == 1) {
-        a = vec4(-2.95, 3.00, 2.45, 1.08); b = vec4(-3.95, 7.10, 2.30, 0.96);
-        c = vec4(-4.28, 9.35, 1.50, 0.84); d = vec4(-4.40, 11.00, 0.98, 0.70);
-    } else if (i == 2) {
-        a = vec4(-0.70, 3.55, 2.65, 1.12); b = vec4(-0.98, 8.20, 2.50, 0.98);
-        c = vec4(-0.98, 10.90, 1.55, 0.86); d = vec4(-0.90, 12.60, 0.98, 0.72);
-    } else if (i == 3) {
-        a = vec4(1.45, 3.10, 2.45, 1.05); b = vec4(2.10, 7.45, 2.30, 0.93);
-        c = vec4(2.32, 9.95, 1.45, 0.82); d = vec4(2.36, 11.65, 0.95, 0.69);
-    } else {
-        a = vec4(3.25, 2.05, 2.05, 0.95); b = vec4(4.55, 5.35, 1.85, 0.81);
-        c = vec4(5.05, 7.15, 1.25, 0.72); d = vec4(5.30, 8.65, 0.85, 0.60);
-    }
-}
-
-float ptHandShape(vec3 p) {
-    // The wrist and the forearm, wider than they are thick.
-    vec3 q = (p - vec3(0.0, 0.0, 2.1)) * vec3(1.0, 1.0, 1.38);
-    vec3 w0 = vec3(0.25, -7.2, 0.0);
-    vec3 w1 = vec3(3.6, -29.0, 0.9);
-    float along = clamp(dot(q - w0, w1 - w0) / dot(w1 - w0, w1 - w0), 0.0, 1.0);
-    float arm = (length(q - w0 - (w1 - w0) * along) - mix(2.72, 4.35, smoothstep(0.0, 0.85, along))) * 0.80;
-    float d = arm;
-    // The bones of the hand fan out from the wrist, padded below.
-    float palm = ptCone(p, vec3(-1.05, -4.9, 2.15), vec3(-2.80, 2.4, 2.25), 1.55, 1.22);
-    palm = ptSmoothMin(palm, ptCone(p, vec3(-0.25, -5.0, 2.30), vec3(-0.70, 2.9, 2.42), 1.60, 1.24), 0.9);
-    palm = ptSmoothMin(palm, ptCone(p, vec3(0.75, -5.0, 2.20), vec3(1.40, 2.5, 2.25), 1.55, 1.18), 0.9);
-    palm = ptSmoothMin(palm, ptCone(p, vec3(1.55, -4.9, 2.00), vec3(3.05, 1.6, 1.90), 1.50, 1.10), 0.9);
-    d = ptSmoothMin(d, palm, 2.6);
-    // The ball of the thumb, and the web between it and the hand.
-    float ball = ptCone(p, vec3(-1.5, -4.2, 1.7), vec3(-4.35, -1.35, 1.65), 1.65, 1.20);
-    d = ptSmoothMin(d, ball, 1.7);
-    d = ptSmoothMin(d, ptCone(p, vec3(-2.2, -0.9, 1.45), vec3(-3.9, -0.6, 1.45), 1.05, 0.75), 1.6);
-    for (int i = 0; i < 5; ++i) {
-        vec4 a; vec4 b; vec4 c; vec4 e;
-        ptFinger(i, a, b, c, e);
-        vec2 lie = abs(p.xy - 0.5 * (a.xy + e.xy)) - 0.5 * abs(a.xy - e.xy) - 2.6;
-        if (max(lie.x, lie.y) > 0.0) { d = min(d, max(lie.x, lie.y) + 0.8); continue; }
-        // Fingers are slimmer between the joints than at them.
-        vec3 m = mix(a.xyz, b.xyz, 0.55);
-        float finger = ptCone(p, a.xyz, m, a.w, 0.90 * mix(a.w, b.w, 0.6));
-        finger = ptSmoothMin(finger, ptCone(p, m, b.xyz, 0.90 * mix(a.w, b.w, 0.6), b.w), 0.35);
-        vec3 k = mix(b.xyz, c.xyz, 0.5);
-        finger = ptSmoothMin(finger, ptCone(p, b.xyz, k, 0.99 * b.w, 0.93 * mix(b.w, c.w, 0.5)), 0.35);
-        finger = ptSmoothMin(finger, ptCone(p, k, c.xyz, 0.93 * mix(b.w, c.w, 0.5), c.w), 0.30);
-        finger = ptSmoothMin(finger, ptCone(p, c.xyz, e.xyz, 0.97 * c.w, e.w), 0.30);
-        d = ptSmoothMin(d, finger, i == 0 ? 0.9 : 0.75);
-        // The knuckle itself stands up a little.
-        if (i > 0) { d = ptSmoothMin(d, length((p - a.xyz - vec3(0.0, 0.0, 0.42)) * vec3(1.0, 0.85, 1.0)) - 0.62 * a.w, 1.2); }
-    }
-    return d;
-}
-
-// What the solid leaves out: creases at the joints, tendons, veins and
-// nails, for a point on top of the hand. Gives a height in centimetres;
-// mark is how red, how blue, and how far inside a nail (0 to 1) it is, and
-// w the lengthwise place on that nail.
-float ptHandRelief(vec2 x, float px, inout vec4 mark) {
-    mark = vec4(0.0);
-    float height = 0.0;
-    float wander = ptFbm(x / 1.3 + 4.0, 4, px / 1.3);
-    for (int i = 0; i < 5; ++i) {
-        vec4 a; vec4 b; vec4 c; vec4 e;
-        ptFinger(i, a, b, c, e);
-        // Tendons run from the wrist to the knuckles.
-        if (i > 0) {
-            vec2 from = vec2(0.35 * float(i) - 0.55, -5.2);
-            float tendon = ptSegment(x, from, a.xy);
-            vec2 way = a.xy - from;
-            float t = dot(x - from, way) / dot(way, way);
-            height += 0.075 * exp(-tendon * tendon / 0.045) * smoothstep(0.10, 0.75, t) * smoothstep(1.02, 0.86, t) * (i == 4 ? 0.6 : 1.0);
-            vec2 k = x - a.xy;
-            mark.x += 0.60 * exp(-dot(k, k) / 0.75);
-            // A few slack folds over the knuckle.
-            float around = length(k * vec2(0.75, 1.15)) + 0.10 * wander;
-            height += 0.006 * sin(around * 13.0) * exp(-dot(k, k) / 0.55);
-        }
-        for (int j = 0; j < 2; ++j) {
-            vec2 at = j == 0 ? b.xy : c.xy;
-            if (i == 0) { at = c.xy; if (j == 1) { continue; } }
-            vec2 way = normalize(j == 0 ? c.xy - a.xy : e.xy - b.xy);
-            vec2 q = x - at;
-            vec2 k = vec2(dot(q, vec2(way.y, -way.x)), dot(q, way));
-            float wide = j == 0 ? b.w : c.w;
-            k /= wide;
-            float reach = j == 0 ? 0.42 : 0.24;
-            float env = exp(-k.y * k.y / (reach * reach * 1.3)) * smoothstep(1.02, 0.70, abs(k.x));
-            if (env < 0.01) { continue; }
-            // Ovals round the joint, flattened, broken and uneven.
-            float bow = k.y * (1.0 + 0.55 * (1.0 - k.x * k.x)) + 0.035 * ptFbm(x / 0.30 + 3.0 * float(i), 4, px / 0.30) + 0.05 * wander;
-            float fold = bow * (j == 0 ? 5.2 : 7.0) + 0.5 + 0.35 * (ptNoise(x * 1.7 + 3.0) - 0.5);
-            float number = floor(fold);
-            vec2 chance = ptHash2(vec2(number + 20.0 * float(i), float(j) + 3.0));
-            // Each fold has its own depth and its own two ends.
-            float ends = smoothstep(0.35 + 0.60 * chance.x, 0.10 + 0.40 * chance.x, abs(k.x + 0.35 * (chance.y - 0.5)));
-            float crease = exp(-pow((fract(fold) - 0.5) / 0.17, 2.0)) * ends * (0.45 + 0.75 * chance.y);
-            float faint = pow(abs(sin(bow * 34.0 + 5.0 * ptNoise(x * 2.0))), 8.0) * 0.16 * ptNoise(x * 4.0 + 7.0);
-            crease = max(crease, faint);
-            float deep = 0.75 + 0.5 * ptNoise(x * 3.1 + 7.0);
-            height += env * (0.045 * (j == 0 ? 1.0 : 0.4) - 0.034 * crease * deep);
-            mark.x += env * (0.35 + 0.45 * crease * deep);
-        }
-        // The nail: a plate let into the tip.
-        vec2 way = normalize(e.xy - c.xy);
-        vec2 q = x - (e.xy + way * (e.w * 0.10 - 0.05));
-        vec2 n = vec2(dot(q, vec2(way.y, -way.x)), dot(q, way)) / vec2(0.80 * e.w, 1.02 * e.w);
-        mark.x += 0.35 * exp(-dot(q, q) / 1.2);
-        // Rounded at the root, and a little flatter at the free edge.
-        float shape = pow(pow(abs(n.x), 3.2) + pow(abs(n.y), n.y < 0.0 ? 2.3 : 3.0), 1.0 / 2.7) - 1.0;
-        shape *= 0.8 * e.w;
-        if (shape < 0.12) {
-            float rim = smoothstep(0.10, 0.015, abs(shape - 0.045));
-            height += 0.028 * rim * smoothstep(0.75, 0.35, n.y);
-            height -= 0.030 * smoothstep(0.022 + px, 0.0, abs(shape));
-            mark.x += 0.8 * rim * smoothstep(0.8, 0.2, n.y);
-            if (shape < 0.0) {
-                mark.z = smoothstep(0.0, -0.012 - px, shape);
-                mark.w = n.y;
-                height += 0.004 * sin(n.x * 26.0 + 3.0 * ptNoise(n * 3.0)) * mark.z * 0.3;
-            }
-        }
-    }
-    // Veins: a loose net under the skin of the back of the hand.
-    vec2 v = x + 0.55 * vec2(ptNoise(x * 0.55 + 2.0), ptNoise(x * 0.55 + 23.0)) - 0.27;
-    float vein = ptSegment(v, vec2(2.35, 1.7), vec2(1.75, -1.1));
-    vein = min(vein, ptSegment(v, vec2(1.75, -1.1), vec2(0.55, -3.9)));
-    vein = min(vein, ptSegment(v, vec2(0.40, 1.9), vec2(1.75, -1.1)));
-    vein = min(vein, ptSegment(v, vec2(0.55, -3.9), vec2(-0.9, -8.5)));
-    vein = min(vein, ptSegment(v, vec2(-1.85, 1.2), vec2(-1.35, -2.4)));
-    vein = min(vein, ptSegment(v, vec2(-1.35, -2.4), vec2(-0.9, -8.5)));
-    vein = min(vein, ptSegment(v, vec2(-0.9, -8.5), vec2(1.2, -16.0)));
-    vein = min(vein, ptSegment(v, vec2(2.6, -6.5), vec2(4.0, -17.0)));
-    float rise = exp(-vein * vein / 0.030) * (0.55 + 0.6 * ptNoise(x * 0.45 + 40.0));
-    height += 0.050 * rise;
-    mark.y = exp(-vein * vein / 0.075) * (0.55 + 0.6 * ptNoise(x * 0.45 + 40.0));
-    return height;
-}
-
 // 6: a few steps of ground in metres, and what lies there.
 PtSurface ptMeadow(vec2 x, float px, int subject) {
     float height;
@@ -1095,36 +1098,7 @@ PtSurface ptMeadow(vec2 x, float px, int subject) {
         if (r < petals * 1.25) { s.paint = vec3(0.90, 0.89, 0.84); s.height = 0.03; }
         if (r < 0.40) { s.paint = vec3(0.90, 0.58, 0.05); s.height = 0.034; }
     }
-    if (subject == 0) {
-        // A blanket, and a hand resting on it.
-        vec2 b = ptTurn(x - vec2(-0.18, -0.86), 0.10);
-        float ripple = ptFbm(b * 1.3, 5, px * 1.3);
-        float inside = max(abs(b.x) - 0.95, abs(b.y) - 1.38) + 0.02 * ripple;
-        if (inside < 0.0) {
-            vec2 check = abs(fract(b / 0.23) - 0.5) * 2.0;
-            float a = smoothstep(0.5 - 9.0 * px, 0.5 + 9.0 * px, check.x);
-            float d = smoothstep(0.5 - 9.0 * px, 0.5 + 9.0 * px, check.y);
-            vec3 cloth = mix(vec3(0.80, 0.76, 0.68), vec3(0.56, 0.055, 0.045), 0.5 * (a + d));
-            // A plain weave of threads, over one and under the next.
-            vec2 yarn = b / 0.00135;
-            vec2 which = floor(yarn);
-            vec2 inYarn = abs(fract(yarn) - 0.5) * 2.0;
-            float over = step(0.5, fract(0.5 * (which.x + which.y)));
-            float seen = smoothstep(0.00075, 0.00022, px);
-            float bulge = mix(sqrt(max(1.0 - inYarn.x * inYarn.x, 0.0)) * (1.0 - 0.35 * inYarn.y * inYarn.y),
-                              sqrt(max(1.0 - inYarn.y * inYarn.y, 0.0)) * (1.0 - 0.35 * inYarn.x * inYarn.x), over);
-            float slub = ptNoise(vec2(which.x * 0.7, b.y * 40.0)) + ptNoise(vec2(b.x * 40.0, which.y * 0.7)) - 1.0;
-            float fibre = ptFbm(b / 0.0016, 5, px / 0.0016);
-            // Where red threads cross white ones, each keeps its own colour.
-            vec3 crossing = mix(vec3(0.80, 0.76, 0.68), vec3(0.56, 0.055, 0.045), over > 0.5 ? d : a);
-            cloth = mix(cloth, crossing, seen);
-            s.paint = cloth * (0.95 + 0.10 * slub) * mix(1.0, 0.50 + 0.62 * bulge + 0.14 * fibre, seen);
-            s.height = 0.030 + 0.020 * ripple + 0.00036 * bulge * seen;
-            s.height *= smoothstep(0.0, -0.02, inside);
-        } else if (inside < 0.03) {
-            s.paint *= 0.45 + 0.55 * inside / 0.03;
-        }
-    } else if (subject == 1) {
+    if (subject == 1) {
         // A plant with broad leaves in a ring; one lies across the centre.
         for (int k = 0; k < 9; ++k) {
             float turn = 0.7 + 2.39996 * float(8 - k);
@@ -1170,7 +1144,7 @@ PtSurface ptMeadow(vec2 x, float px, int subject) {
                 s.gloss = 0.28;
             }
         }
-    } else {
+    } else if (subject == 2) {
         // A boulder of granite, worn smooth.
         vec2 p = ptTurn(x - vec2(0.10, 0.06), 0.4) / vec2(0.98, 0.72);
         float lump = 0.16 * ptFbm(p * 1.7 + 3.0, 5, px * 1.7);
@@ -1520,7 +1494,6 @@ PtSurface ptRubble(vec2 uv, float size, float pixel, int body) {
         float seen = smoothstep(0.35, 1.1, wave) * smoothstep(0.35, 0.10, wave * pixel);
         if (seen <= 0.0) { continue; }
         vec2 p = ptTurn(uv, 2.1 * level) * wave;
-        vec2 c = floor(p + 0.5);
         for (int j = 0; j < 4; ++j) {
             vec2 at = floor(p) + vec2(float(j % 2), float(j / 2));
             vec2 h = ptHash2(at + level * 5.0 + 100.0);
@@ -1595,216 +1568,6 @@ PtSurface ptSurface(int scene, vec2 x, float w, float px, vec2 uv, float pixel, 
     return s;
 }
 
-// MARK: - Whose hand it is: someone lying on their front with a book, under a
-// straw hat, in the same centimetres. Gives the distance and what is there:
-// 1 shirt, 2 jeans, 3 hat, 4 its ribbon, 5 skin, 6 shoes, 7 the book.
-
-float ptRidge(vec2 p) {
-    // A rounded ridge: cloth bends, it does not fold sharp.
-    float n = 2.0 * ptNoise(p) - 1.0;
-    float r = 1.12 - sqrt(n * n + 0.0145);
-    return r * r;
-}
-
-vec2 ptPersonShape(vec3 p) {
-    // The hand lies clear of the rest.
-    float clear = min(p.x + 12.5, p.y + 17.0);
-    if (clear > 0.6) { return vec2(clear, 0.0); }
-    vec2 best = vec2(1e3, 0.0);
-
-    // The shirt: a back, two sleeves, and the creases between them.
-    vec3 q = p * vec3(1.0, 1.0, 1.45);
-    float back = ptCone(q, vec3(-35.0, -56.0, 12.5), vec3(-38.5, -88.0, 11.0), 16.5, 13.5);
-    back = ptSmoothMin(back, ptCone(q, vec3(-19.0, -51.0, 13.0), vec3(-50.0, -48.5, 13.0), 8.6, 8.6), 8.0);
-    back = ptSmoothMin(back, ptCone(q, vec3(-38.0, -86.0, 11.5), vec3(-39.5, -101.0, 13.5), 14.5, 16.8), 6.0) * 0.72;
-    float sleeve = ptCone(p, vec3(-17.0, -51.0, 9.0), vec3(3.8, -31.0, 5.6), 7.0, 5.9);
-    sleeve = ptSmoothMin(sleeve, ptCone(p, vec3(3.8, -31.0, 5.4), vec3(2.55, -21.0, 3.6), 5.7, 4.6), 2.5);
-    float other = ptCone(p, vec3(-52.0, -48.0, 9.0), vec3(-68.0, -34.0, 5.8), 7.0, 5.9);
-    other = ptSmoothMin(other, ptCone(p, vec3(-68.0, -34.0, 5.6), vec3(-57.5, -25.5, 4.4), 5.7, 4.7), 2.5);
-    float shirt = ptSmoothMin(back, min(sleeve, other), 5.0);
-    if (shirt < 3.0) {
-        // Creases run from the raised arms down the back, round each elbow,
-        // and across above the waist.
-        vec2 w = p.xy + 5.0 * vec2(ptNoise(p.xy / 11.0), ptNoise(p.xy / 11.0 + 9.0));
-        vec2 pit = w - vec2(-21.0, -58.0);
-        vec2 pit2 = w - vec2(-51.0, -56.0);
-        float fold = 0.95 * ptRidge(vec2(atan2(pit.y, pit.x) * 5.5, 0.045 * length(pit))) * smoothstep(46.0, 10.0, length(pit)) * smoothstep(4.0, 15.0, length(pit));
-        fold += 0.95 * ptRidge(vec2(atan2(pit2.y, pit2.x) * 5.5 + 40.0, 0.045 * length(pit2))) * smoothstep(46.0, 10.0, length(pit2)) * smoothstep(4.0, 15.0, length(pit2));
-        vec2 bend = w - vec2(3.0, -30.0);
-        fold += 0.9 * ptRidge(vec2(atan2(bend.y, bend.x) * 3.2, 0.11 * length(bend))) * smoothstep(22.0, 7.0, length(bend)) * smoothstep(2.0, 7.0, length(bend));
-        bend = w - vec2(-67.0, -33.0);
-        fold += 0.9 * ptRidge(vec2(atan2(bend.y, bend.x) * 3.2, 0.11 * length(bend))) * smoothstep(22.0, 7.0, length(bend)) * smoothstep(2.0, 7.0, length(bend));
-        fold += 1.0 * ptRidge(vec2(w.x / 21.0, w.y / 5.5)) * smoothstep(-70.0, -82.0, p.y);
-        fold += 0.35 * ptRidge(w / vec2(7.0, 10.0) + 30.0);
-        shirt -= 0.62 * fold - 0.35;
-        // A rolled cuff.
-        float cuff = p.y + 23.3 - 0.1 * (p.x - 2.6);
-        if (p.x > -8.0) { shirt -= 0.38 * smoothstep(-0.2, 0.2, cuff) - 0.25 * exp(-cuff * cuff / 0.03); }
-        // It ends in a hem that hangs over the jeans.
-        shirt = max(shirt - 0.5, -97.5 - 1.4 * ptNoise(p.xy / 7.0) - 0.004 * pow(p.x + 39.0, 2.0) - p.y);
-        shirt *= 0.72;
-    }
-    best = vec2(shirt, 1.0);
-
-    // Jeans, creased behind the knees and where they gather at the ankle.
-    if (p.y < -92.0) {
-        vec3 j = p * vec3(1.0, 1.0, 1.25);
-        float right = ptCone(j, vec3(-32.0, -101.0, 13.0), vec3(-28.5, -149.0, 8.8), 11.0, 7.2);
-        right = ptSmoothMin(right, ptCone(j, vec3(-28.5, -149.0, 8.8), vec3(-26.0, -184.0, 8.2), 7.6, 5.6), 3.0);
-        float left = ptCone(j, vec3(-47.5, -101.0, 13.0), vec3(-54.0, -149.0, 8.8), 11.0, 7.2);
-        left = ptSmoothMin(left, ptCone(j, vec3(-54.0, -149.0, 8.8), vec3(-55.5, -184.0, 8.2), 7.6, 5.6), 3.0);
-        float seat = ptSmoothMin(length((j - vec3(-32.0, -108.0, 14.8)) * vec3(1.0, 0.85, 1.0)) - 11.2,
-                                 length((j - vec3(-47.5, -108.0, 14.8)) * vec3(1.0, 0.85, 1.0)) - 11.2, 3.0);
-        float legs = ptSmoothMin(ptSmoothMin(right, left, 1.2), seat, 5.0) * 0.8;
-        if (legs < 3.0) {
-            vec2 w = p.xy + 4.0 * vec2(ptNoise(p.xy / 9.0 + 3.0), ptNoise(p.xy / 9.0 + 19.0));
-            float near = exp(-pow((p.y + 149.0) / 9.0, 2.0)) + 0.9 * smoothstep(-168.0, -182.0, p.y) + 0.7 * exp(-pow((p.y + 121.0) / 5.0, 2.0));
-            float side = p.x < -41.0 ? 1.0 : -1.0;
-            legs -= 1.0 * near * ptRidge(vec2(w.x / 13.0, (w.y + 0.25 * side * w.x) / 3.6)) + 0.45 * ptRidge(w / vec2(6.0, 15.0) + 50.0) - 0.3;
-            legs *= 0.72;
-        }
-        if (legs < best.x) { best = vec2(legs, 2.0); }
-        // Canvas shoes, soles to the sky.
-        float shoe = min(ptCone(p * vec3(1.0, 1.0, 0.8), vec3(-25.6, -189.0, 6.0), vec3(-24.0, -206.0, 3.8), 4.2, 4.6),
-                         ptCone(p * vec3(1.0, 1.0, 0.8), vec3(-56.0, -189.0, 6.0), vec3(-59.5, -206.0, 3.8), 4.2, 4.6));
-        if (shoe < best.x) { best = vec2(shoe, 6.0); }
-    }
-
-    // The neck, and the arm that is not under the hat.
-    float skin = ptCone(p, vec3(-35.0, -50.0, 10.5), vec3(-35.0, -36.0, 8.0), 5.6, 5.6);
-    skin = min(skin, ptCone(p, vec3(-59.0, -27.0, 4.2), vec3(-42.0, -13.0, 3.0), 4.0, 2.8));
-    if (skin < best.x) { best = vec2(skin, 5.0); }
-
-    // Hair, tied at the neck.
-    float hair = ptCone(p, vec3(-35.0, -36.0, 9.5), vec3(-35.1, -45.5, 13.0), 8.2, 7.0);
-    float sway = 0.9 * sin(0.21 * (p.y + 46.0));
-    vec3 l = p - vec3(sway, 0.0, 0.0);
-    float lock = ptCone(l, vec3(-35.1, -46.0, 17.2), vec3(-34.8, -54.0, 19.0), 2.7, 3.5);
-    lock = ptSmoothMin(lock, ptCone(l, vec3(-34.8, -54.0, 19.0), vec3(-33.6, -67.0, 21.0), 3.5, 1.9), 1.5);
-    lock = ptSmoothMin(lock, ptCone(l, vec3(-33.6, -67.0, 21.0), vec3(-33.0, -72.0, 21.6), 1.9, 0.5), 1.0);
-    hair = ptSmoothMin(hair, lock, 1.2) - 0.35 * ptNoise(vec2((p.x - sway) * 1.6, p.y * 0.10));
-    if (hair < best.x) { best = vec2(hair * 0.9, 8.0); }
-
-    // The hat.
-    vec2 h = p.xy - vec2(-35.0, -25.0);
-    float far = length(h);
-    if (far < 30.0) {
-        float angle = atan2(h.y, h.x);
-        float brim = 21.0 - 0.0065 * far * far + 0.9 * sin(2.0 * angle + 0.7) * far / 21.0 + 0.35 * sin(5.0 * angle) * smoothstep(12.0, 21.0, far);
-        float hat = max(abs(p.z - brim) - 0.22, far - 20.5 - 0.3 * sin(3.0 * angle + 1.0));
-        vec3 c = vec3(h / vec2(8.6, 10.4), (p.z - 20.5) / 10.5);
-        float dent = 0.13 * exp(-c.x * c.x / 0.05) * smoothstep(0.95, 0.2, abs(c.y));
-        float crown = (pow(pow(dot(c.xy, c.xy), 1.7) + pow(abs(c.z) + dent, 3.4), 0.2941) - 1.0) * 8.6;
-        float ribbon = crown - 0.22;
-        hat = ptSmoothMin(hat, crown, 0.8) * 0.75;
-        if (hat < best.x) { best = vec2(hat, 3.0); }
-        if (p.z < 24.3 && p.z > 20.0 && ribbon * 0.75 < best.x) { best = vec2(ribbon * 0.75, 4.0); }
-    }
-
-    // The book, open and face up.
-    vec2 b = ptTurn(p.xy - vec2(-33.0, 9.0), 0.09);
-    if (max(abs(b.x) - 16.0, abs(b.y) - 11.5) < 6.0) {
-        float across = abs(b.x) / 15.0;
-        float page = 0.35 + 1.55 * pow(max(across * (2.0 - across), 0.0), 0.5) * (1.0 - 0.45 * across);
-        float book = max(max(abs(b.x) - 14.6, abs(b.y) - 10.6), p.z - page) * 0.7;
-        if (book < best.x) { best = vec2(book, 7.0); }
-    }
-    return best;
-}
-
-float ptFigure(vec3 p) {
-    float d = ptPersonShape(p).x;
-    if (p.x > -16.0 && p.y > -36.0) { d = min(d, ptHandShape(p)); }
-    return d;
-}
-
-// The cloth, straw and paper: paint, and a height for its threads, in centimetres.
-float ptPersonCloth(int kind, vec3 p, float px, inout vec3 paint, inout float gloss) {
-    float height = 0.0;
-    gloss = 0.0;
-    vec2 x = p.xy;
-    float fibre = ptFbm(x / 0.5, 7, px / 0.5);
-    if (kind == 1) {
-        // Blue and white stripes, along the back and along each sleeve.
-        float t = x.x > -14.0 ? dot(x - vec2(-6.0, -40.0), vec2(0.69, -0.72)) : (x.x < -58.0 ? dot(x - vec2(-61.0, -40.0), vec2(0.62, 0.78)) : x.x + 0.10 * x.y);
-        t += 0.25 * ptFbm(x / 6.0, 4, px / 6.0);
-        float stripe = abs(fract(t / 1.5) - 0.5) * 2.0;
-        float blur = 2.0 * px / 1.5;
-        float blue = mix(smoothstep(0.56 - blur, 0.56 + blur, stripe), 0.42, smoothstep(0.3, 1.2, blur));
-        paint = mix(vec3(0.70, 0.70, 0.67), vec3(0.105, 0.190, 0.360), blue);
-        paint *= 1.0 + 0.10 * fibre;
-        // The seam of the yoke, and the hem.
-        float seam = abs(x.y + 60.0 + 0.03 * (x.x + 35.0) * (x.x + 35.0) * 0.12);
-        if (x.x > -54.0 && x.x < -17.0) { paint *= 1.0 - 0.35 * smoothstep(0.35 + px, 0.0, seam); height -= 0.06 * smoothstep(0.4, 0.0, seam); }
-        vec2 yarn = x / 0.045;
-        height += 0.004 * sin(6.2832 * yarn.x) * sin(6.2832 * yarn.y) * smoothstep(0.02, 0.008, px);
-    } else if (kind == 2) {
-        // Denim: a twill, worn paler on what stands out.
-        float worn = 0.5 + 0.5 * ptFbm(x / 9.0, 6, px / 9.0);
-        worn += 0.45 * exp(-pow((x.x + 40.0 + (x.x < -40.0 ? 11.0 : -11.0)) / 5.0, 2.0)) * smoothstep(-160.0, -110.0, x.y);
-        paint = mix(vec3(0.030, 0.058, 0.130), vec3(0.150, 0.230, 0.350), clamp(worn, 0.0, 1.0));
-        float twill = sin(6.2832 * (x.x + x.y) / 0.11);
-        paint *= 1.0 + 0.20 * twill * smoothstep(0.05, 0.015, px) + 0.35 * fibre;
-        // Seams with a double row of yellow thread, two pockets, a waistband.
-        float seam = abs(x.x + 40.0) + (x.y < -118.0 ? 9.0 : 0.0);
-        seam = min(seam, abs(x.y + 103.5 + 0.004 * pow(abs(x.x + 40.0), 2.0)));
-        for (int i = 0; i < 2; ++i) {
-            vec2 k = abs(x - vec2(i == 0 ? -31.5 : -48.5, -111.0)) - vec2(5.6, 5.8);
-            seam = min(seam, abs(max(k.x, k.y)));
-        }
-        float thread2 = smoothstep(0.10 + px, 0.03, abs(seam - 0.28)) * min(1.0, 0.12 / px);
-        paint *= 1.0 - 0.45 * smoothstep(0.35 + px, 0.0, seam);
-        paint = mix(paint, vec3(0.45, 0.24, 0.06), 0.7 * thread2);
-        height -= 0.10 * smoothstep(0.5, 0.0, seam);
-    } else if (kind == 3 || kind == 4) {
-        vec2 h = x - vec2(-35.0, -25.0);
-        float far = length(h);
-        float angle = atan2(h.y, h.x);
-        // Plaited straw, sewn round and round from the middle.
-        float turn = far / 0.80 + angle / 6.2832;
-        float ring = floor(turn);
-        float across = fract(turn) - 0.5;
-        float along = angle * (ring + 0.5) * 0.80;
-        float plait = sin(6.2832 * (along / 0.62 + 0.7 * abs(across) * 2.0 + 0.5 * ptHash(vec2(ring, 4.0))));
-        float close = smoothstep(0.28, 0.06, px);
-        float tone = ptNoise(vec2(along / 0.31, ring * 3.0));
-        paint = mix(vec3(0.50, 0.335, 0.140), vec3(0.76, 0.590, 0.330), tone * 0.7 + 0.15 + 0.2 * fibre);
-        paint *= 1.0 + close * (0.20 * plait - 0.40 * smoothstep(0.32, 0.5, abs(across)));
-        height = close * (0.05 * plait * (1.0 - 2.0 * abs(across)) - 0.07 * smoothstep(0.30, 0.5, abs(across)));
-        gloss = 0.35;
-        if (kind == 4) { paint = vec3(0.20, 0.030, 0.035) * (1.0 + 0.25 * fibre + 0.12 * sin(6.2832 * p.z / 0.12) * smoothstep(0.05, 0.02, px)); height = 0.0; gloss = 0.5; }
-    } else if (kind == 8) {
-        // Strands that run back from under the hat and wave a little.
-        vec2 k = vec2(x.x + 35.0 - 0.9 * sin(0.21 * (x.y + 46.0)), x.y);
-        k.x -= 0.10 * (x.y + 46.0) * step(x.y, -46.0) * -0.4;
-        float strand = ptFbm(vec2(k.x * 4.0 + 0.5 * ptNoise(x / 4.0), k.y * 0.14), 7, px * 4.0);
-        paint = mix(vec3(0.045, 0.020, 0.009), vec3(0.250, 0.130, 0.058), clamp(0.45 + 1.1 * strand, 0.0, 1.0));
-        height = 0.16 * strand;
-        gloss = 1.8;
-        paint = mix(paint, vec3(0.27, 0.03, 0.035), smoothstep(0.55 + px, 0.45, abs(x.y + 48.2)) * step(p.z, 40.0));
-    } else if (kind == 6) {
-        paint = vec3(0.62, 0.60, 0.55) * (1.0 + 0.25 * fibre);
-        float tread = sin(6.2832 * x.y / 0.7) * sin(6.2832 * (x.x + 0.2 * x.y) / 0.7);
-        paint *= 1.0 + 0.25 * tread * smoothstep(0.3, 0.1, px);
-        height = 0.05 * tread;
-    } else {
-        // Paper: lines of print, too small to read.
-        vec2 b = ptTurn(x - vec2(-33.0, 9.0), 0.09);
-        paint = vec3(0.74, 0.70, 0.60) * (1.0 + 0.04 * fibre);
-        vec2 page = vec2(abs(b.x) - 7.4, b.y);
-        float row = b.y / 0.52;
-        float inside = step(abs(page.x), 5.5) * step(abs(page.y), 8.6);
-        vec2 at = vec2(floor(b.x / 0.13), floor(row));
-        float word = step(0.24, ptNoise(vec2(b.x / 0.42, at.y * 7.0)));
-        float last = step(0.86, ptHash(vec2(at.y, b.x > 0.0 ? 3.0 : 8.0))) * step(1.0, page.x * (b.x > 0.0 ? 1.0 : -1.0));
-        float letter = 0.45 + 0.55 * step(0.35, ptHash(at));
-        float ink = inside * word * (1.0 - last) * step(abs(fract(row) - 0.5), 0.22);
-        paint *= 1.0 - ink * mix(0.34, 0.85 * letter, smoothstep(0.10, 0.03, px));
-        paint *= 1.0 - 0.45 * exp(-abs(b.x) / 0.5);
-    }
-    return height;
-}
-
 // The skin's lines at x, in millimetres, as a slope.
 vec2 ptSkinSlope(vec2 x, float px, float e, inout vec3 mark) {
     float here = 0.0;
@@ -1818,21 +1581,6 @@ vec2 ptSkinSlope(vec2 x, float px, float e, inout vec3 mark) {
     return slope;
 }
 
-// Which way the figure faces at p, felt over a distance e, and in w how much
-// of the sky it sees there, looking reach centimetres out and three times that.
-vec4 ptFigureFacing(vec3 p, float e, float reach) {
-    vec3 n = vec3(0.0);
-    float open = 1.0;
-    for (int i = 0; i < 6; ++i) {
-        vec3 corner = i == 0 ? vec3(1.0, -1.0, -1.0) : (i == 1 ? vec3(-1.0, -1.0, 1.0) : (i == 2 ? vec3(-1.0, 1.0, -1.0) : vec3(1.0)));
-        if (i == 4) { n = normalize(n); }
-        float far = i == 4 ? reach : 3.0 * reach;
-        float d = ptFigure(p + (i < 4 ? e * corner : far * n));
-        if (i < 4) { n += corner * d; } else { open -= 0.41 * clamp(1.0 - d / far, 0.0, 1.0); }
-    }
-    return vec4(n, open);
-}
-
 // 7: skin, in millimetres, going on from the hand in the scene before.
 vec3 ptSkin(vec2 x, float px) {
     vec3 mark;
@@ -1842,112 +1590,6 @@ vec3 ptSkin(vec2 x, float px) {
     vec3 paint = ptSkinTone(0.1 * x, 0.1 * px) * (1.0 - mark.x);
     vec3 color = ptSkinLight(paint, smooth3, n, 1.0 - 0.6 * mark.z, 1.0, 1.0 - 0.35 * mark.z);
     return mix(color, vec3(0.11, 0.065, 0.038), 0.85 * mark.y);
-}
-
-// The person on the blanket, x in metres. Where there is only the blanket the
-// last number is 0, and the others say how much of the light reaches it.
-vec4 ptPerson(vec2 x, float px) {
-    vec2 c = x * 100.0;
-    float pc = px * 100.0;
-    if (c.x < -92.0 || c.x > 32.0 || c.y > 24.0 || c.y < -222.0) { return vec4(1.0, 1.0, 1.0, 0.0); }
-    vec3 light = normalize(vec3(-0.58, 0.50, 0.66));
-    // Straight down onto them.
-    float z = (c.x < -11.0 || c.y < -15.0) ? 33.0 : 5.8;
-    float d = 1.0;
-    for (int i = 0; i < 72; ++i) {
-        d = ptFigure(vec3(c, z));
-        if (d < 0.004 || z < 0.0) { break; }
-        z -= 0.88 * d;
-    }
-    vec3 p = vec3(c, max(z, 0.0));
-    bool hit = d < 0.03 && z > 0.0;
-    vec2 what = ptPersonShape(p);
-    bool hand = p.x > -16.0 && p.y > -36.0 && ptHandShape(p) <= what.x;
-    // The sun, and how much of it gets past.
-    float shade = 1.0;
-    float t = hit ? (hand ? 0.12 : 0.9) : 0.02;
-    float edge = hit && !hand ? 0.45 : 0.01;
-    for (int i = 0; i < 40; ++i) {
-        float f = ptFigure(p + light * t);
-        shade = min(shade, 0.5 + 0.5 * f / (0.035 * t + edge));
-        if (shade < 0.0 || p.z + light.z * t > 33.0) { break; }
-        t += clamp(f, 0.08 + 0.02 * t, 6.0);
-    }
-    shade = smoothstep(0.0, 1.0, clamp(shade, 0.0, 1.0));
-    if (!hit) {
-        float close = 1.0;
-        float wide = 1.0;
-        for (int i = 0; i < 2; ++i) {
-            float f = ptFigure(p + vec3(0.0, 0.0, i == 0 ? 0.5 : 1.2));
-            if (i == 0) { close = clamp(f / 0.9, 0.0, 1.0); } else { wide = clamp(f / 2.4, 0.0, 1.0); }
-        }
-        float open = (0.45 + 0.55 * close) * (0.55 + 0.45 * wide);
-        // Shade keeps the blue of the sky, and near the hand a little of its colour.
-        vec3 dim = vec3(0.21, 0.225, 0.26) * open + vec3(0.05, 0.018, 0.010) * (1.0 - close);
-        return vec4(mix(dim, vec3(0.55 + 0.45 * open), shade), 0.0);
-    }
-    vec4 facing = ptFigureFacing(p, hand ? max(0.02, 0.8 * pc) : max(0.05, 0.8 * pc), hand ? 0.36 : 1.4);
-    if (!hand) {
-        vec3 n = facing.xyz;
-        float open = facing.w;
-        int kind = int(what.y + 0.5);
-        if (kind == 5) {
-            vec3 paint = ptSkinTone(c, pc);
-            return vec4(ptSkinLight(paint, n, n, 1.0, shade, open), 1.0);
-        }
-        vec3 paint = vec3(0.0);
-        float gloss = 0.0;
-        float g = max(pc, 0.006);
-        float h = 0.0;
-        vec2 tilt = vec2(0.0);
-        for (int i = 0; i < 3; ++i) {
-            vec2 aside = vec2(i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0);
-            vec3 tone;
-            float high = ptPersonCloth(kind, p + vec3(g * aside, 0.0), pc, tone, gloss);
-            if (i == 0) { h = high; paint = tone; } else { tilt += aside * (high - h) / g; }
-        }
-        n = normalize(n - vec3(clamp(tilt, -1.0, 1.0), 0.0));
-        float sun = clamp((dot(n, light) + 0.06) / 1.06, 0.0, 1.0) * shade;
-        vec3 sky = mix(vec3(0.10, 0.09, 0.09), vec3(0.19, 0.22, 0.29), 0.5 + 0.5 * n.z);
-        vec3 middle = normalize(light + vec3(0.0, 0.0, 1.0));
-        float shine = pow(max(dot(n, middle), 0.0), 22.0) * gloss * shade;
-        // Light comes through thin cloth and off its fuzz at the edges.
-        float fuzz = pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0) * 0.12;
-        return vec4(paint * (vec3(1.0, 0.95, 0.86) * 1.55 * sun + sky * open + fuzz) + vec3(1.0, 0.95, 0.85) * shine * 0.12, 1.0);
-    }
-    vec3 smooth3 = facing.xyz;
-    float open = clamp(facing.w, 0.15, 1.0);
-    // Its lines and folds, as a tilt of the surface.
-    vec4 mark = vec4(0.0);
-    float g = max(pc, 0.004);
-    float h = 0.0;
-    vec2 tilt = vec2(0.0);
-    for (int i = 0; i < 3; ++i) {
-        vec2 aside = vec2(i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0);
-        vec4 other;
-        float high = ptHandRelief(c + g * aside, pc, other);
-        if (i == 0) { h = high; mark = other; } else { tilt += aside * (high - h) / g; }
-    }
-    vec3 lines;
-    vec2 fine = ptSkinSlope(10.0 * c, 10.0 * pc, 12.0 * pc, lines);
-    float skin = 1.0 - mark.z;
-    vec3 n = normalize(smooth3 - vec3(clamp(tilt + skin * fine, -1.5, 1.5), 0.0));
-    vec3 paint = ptSkinTone(c, pc) * (1.0 - skin * lines.x);
-    paint *= mix(vec3(1.0), vec3(1.08, 0.74, 0.68), clamp(mark.x, 0.0, 1.0));
-    paint = mix(paint, paint * vec3(0.74, 0.92, 1.00), 0.62 * mark.y * smoothstep(-0.3, 0.6, smooth3.z));
-    float gloss = 1.0 - 0.6 * lines.z;
-    if (mark.z > 0.0) {
-        vec3 bed = vec3(0.66, 0.375, 0.305);
-        bed = mix(bed, vec3(0.74, 0.56, 0.49), 0.75 * smoothstep(-0.52, -0.68, mark.w));
-        bed = mix(bed, vec3(0.80, 0.74, 0.66), smoothstep(0.70, 0.78, mark.w));
-        paint = mix(paint, bed, mark.z);
-        gloss = mix(gloss, 2.6, mark.z);
-    }
-    vec3 color = ptSkinLight(paint, normalize(smooth3 - vec3(0.5 * tilt, 0.0)), n, gloss, shade, open);
-    // Light thrown up by the blanket onto the sides of the fingers.
-    color += paint * vec3(0.16, 0.05, 0.04) * (1.0 - smooth3.z) * open;
-    color = mix(color, vec3(0.11, 0.065, 0.038), 0.75 * lines.y * skin * smoothstep(0.2, 0.7, smooth3.z));
-    return vec4(mix(vec3(0.06, 0.03, 0.025), color, smoothstep(0.02, 0.10, smooth3.z)), 1.0);
 }
 
 vec3 ptLit(int scene, vec2 x, float w, float px, vec2 uv, float pixel, int body, int subject, float size) {
@@ -2035,7 +1677,6 @@ vec2 ptSolid(int scene, vec3 p, int subject, int body) {
         for (int i = -1; i <= 1; ++i) {
             float n = floor(p.x / 0.34 + 0.5) + float(i);
             float turn = n * 0.5984;
-            vec2 h = ptHash2(vec2(n, 7.0));
             float x = 0.34 * n;
             vec3 one = vec3(x, cos(turn), sin(turn));
             vec3 two = vec3(x, cos(turn + 2.35), sin(turn + 2.35));
@@ -2298,7 +1939,104 @@ vec3 ptProton(vec2 x, float w, float px, vec2 uv, float pixel, float turn) {
     return color;
 }
 
-vec3 ptScene(int scene, float w, vec2 uv, float pixel, float turn, float size, WorldUniforms u) {
+// 19: turn about the zenith, with a tilt toward the horizon.
+vec3 ptSkyRay(vec2 uv, vec2 orbit) {
+    vec3 ray = normalize(vec3(uv, 1.32));
+    ray = wRotateX(ray, -orbit.y);
+    return vec3(ptTurn(ray.xy, -orbit.x), ray.z);
+}
+
+vec3 ptSky(vec2 uv, float altitude, vec2 orbit, float pixel,
+                    highp sampler2D earth, highp sampler2D moon) {
+    vec3 ray = ptSkyRay(uv, orbit);
+    vec3 sun = normalize(vec3(-0.58, 0.33, 1.0));
+    float toward = max(dot(ray, sun), 0.0);
+    float air = exp(-altitude / 15600.0);
+    float horizon = pow(1.0 - clamp(ray.z, 0.0, 1.0), 2.0);
+    vec3 sky = mix(vec3(0.026, 0.194, 0.54), vec3(0.62, 0.78, 0.95), horizon);
+    vec2 field = ptTurn(uv + vec2(0.0, orbit.y), 0.24 - orbit.x);
+    vec3 color = mix(ptStars(field, 7.4, pixel, 0.72) + vec3(0.001, 0.002, 0.006), sky, air);
+    color += vec3(1.0, 0.86, 0.61) * (air * (0.34 * pow(toward, 12.0) + 1.62 * pow(toward, 180.0))
+              + 6.0 * smoothstep(0.99968, 0.99984, toward));
+    // The Moon remains visible when there is no longer enough air to
+    // scatter the sunlight. Its apparent size is enlarged for visibility.
+    vec3 lunar = normalize(vec3(0.71, 0.18, 1.0));
+    vec2 disc = vec2(dot(ray, normalize(cross(lunar, vec3(0.0, 1.0, 0.0)))),
+                          dot(ray, normalize(cross(lunar, vec3(1.0, 0.0, 0.0))))) / 0.041;
+    if (dot(disc, disc) < 1.0 && dot(lunar, ray) > 0.0) {
+        vec3 normal = vec3(disc, sqrt(max(0.0, 1.0 - dot(disc, disc))));
+        vec3 moonlight = ptMappedGlobe(normal, normalize(vec3(0.96, 0.21, -0.15)), vec2(0.0), pixel / 0.041, true, earth, moon);
+        color = mix(moonlight, color, air * 0.73);
+    }
+    float vz = max(0.065, ray.z);
+    if (altitude < 8600.0 && ray.z > 0.0) {
+        vec2 filaments = (8600.0 - altitude) / vz * ray.xy / vec2(4600.0, 1900.0);
+        float high = ptFbm(filaments + ptNoise(1.7 * filaments), 6, pixel * 3.0);
+        color = mix(color, vec3(0.83, 0.89, 0.97), 0.26 * smoothstep(0.10, 0.64, high) * smoothstep(0.0, 1500.0, 8600.0 - altitude));
+    }
+    return color;
+}
+
+// Intersect the same fixed volume in metres from either side. Integrate
+// from the eye, in ascending or descending order, once per screen pixel.
+vec3 ptCloudLayer(vec3 color, vec2 uv, vec3 ray, float altitude, float pixel, bool careful) {
+    bool up = ray.z > 0.0;
+    float vz = max(0.065, abs(ray.z));
+    vec3 sun = normalize(vec3(-0.58, 0.33, 1.0));
+    float toward = max(dot(ray, sun), 0.0);
+    float start = clamp(altitude, 1200.0, 2800.0);
+    float end = up ? 2800.0 : 1200.0;
+    float count = careful ? 36.0 : 18.0;
+    float stride = (end - start) / count;
+    float through = 1.0;
+    vec3 cloud = vec3(0.0);
+    float jitter = ptHash(floor(uv / pixel));
+    for (int i = 0; i < 36; ++i) {
+        if (float(i) >= count || through < 0.012) { break; }
+        float z = start + (float(i) + jitter) * stride;
+        float t = (z - 1200.0) / 1600.0;
+        vec2 p = abs(z - altitude) * ray.xy / (980.0 * vz);
+        vec3 q = vec3(p * 1.66 + 3.2, 1.7 * t);
+        float billows = ptVapour(q);
+        float layer = 0.62 - 3.65 * (t - 0.46) * (t - 0.46);
+        float bulk = 0.64 * exp(-6.4 * dot(p, p));
+        float density = max(0.0, layer + billows - 0.79 + bulk);
+        if (density <= 0.0) { continue; }
+        float alpha = 1.0 - exp(-density * abs(stride) / (80.0 * vz));
+        float shade = ptMist(q + 0.42 * sun);
+        float sunlit = smoothstep(-0.36, 0.42, 0.76 * t - 0.40 * density - 0.62 * (shade - 0.32));
+        vec3 light = mix(vec3(0.17, 0.23, 0.35), vec3(1.77, 1.71, 1.53), sunlit);
+        light += vec3(1.0, 0.84, 0.63) * 0.93 * pow(toward, 9.0) * (1.0 - min(1.0, density));
+        cloud += through * alpha * light;
+        through *= 1.0 - alpha;
+    }
+    return cloud + through * color;
+}
+
+// Metres relative to the back of the reader's hand. Blend the grassy
+// margins into the clearing before the microscopic relief comes into view.
+vec4 ptReader(vec2 x, float w, float px, highp sampler2D reader) {
+    vec2 texel = vec2(699.0, 224.0) + vec2(x.x, -x.y) * 730.0;
+    vec2 extent = vec2(1024.0, 1536.0);
+    vec2 edge = min(texel, extent - texel);
+    if (min(edge.x, edge.y) <= 0.0) { return vec4(0.0); }
+    vec4 ink = ptPicture(reader, texel / extent, max(0.0, log2(px * 730.0)));
+    float border = min(edge.x / 144.0, edge.y / 44.0);
+    float alpha = ink.a * smoothstep(0.0, 1.0, border + 0.16 * ptFbm(28.0 * x, 3, px * 28.0));
+    // Undo the display curve here, since all scenes share one final tonemap.
+    vec3 c = pow(ink.rgb, vec3(2.2));
+    vec3 a = 2.51 - 2.43 * c;
+    vec3 b = 0.59 * c - 0.03;
+    vec3 paint = (b + sqrt(b * b + 0.56 * c * a)) / (1.8 * a);
+    if (w < 0.13 && length(x) < 0.047) {
+        float fade = (1.0 - smoothstep(0.02, 0.13, w)) * (1.0 - smoothstep(0.022, 0.047, length(x)));
+        paint = mix(paint, ptSkin(x * 1000.0, px * 1000.0), 0.65 * fade);
+    }
+    return vec4(paint, alpha);
+}
+
+vec3 ptScene(int scene, float w, vec2 uv, float pixel, float turn, float size, WorldUniforms u,
+                      highp sampler2D reader, highp sampler2D earth, highp sampler2D moon) {
     int body = int(u.v[1].y + 0.5);
     int subject = int(u.v[1].z + 0.5);
     bool careful = u.camera.w > 1.5;
@@ -2306,16 +2044,24 @@ vec3 ptScene(int scene, float w, vec2 uv, float pixel, float turn, float size, W
     float px = pixel * w;
     // What lies in the clearing can be made out from further off.
     if (scene == 5 && px < 0.35 && max(abs(x.x + 0.18), 0.7 * abs(x.y + (subject == 0 ? 0.86 : 0.0))) < 1.15) { scene = 6; }
-    if (scene == 0) { return ptUniverse(x, w, px); }
-    if (scene == 1) { return ptMilkyWay(x, w, px, uv, pixel); }
-    if (scene == 2) { return ptNearStars(uv, w, px, pixel); }
-    if (scene == 3) { return ptPlanets(x, w, px, uv, pixel, body); }
-    if (scene == 4) { return ptBody(x, w, px, uv, pixel, body, size, careful); }
+    if (scene == 0) { return ptUniverse(ptTurn(x, -u.camera.x) + vec2(0.0, w * u.camera.y), w, px); }
+    if (scene == 1) { return ptMilkyWay(x, w, px, uv, pixel, u.camera.xy); }
+    if (scene == 2) { return ptNearStars(ptTurn(uv, -u.camera.x) + vec2(0.0, u.camera.y), w, px, pixel); }
+    if (scene == 3) { return ptPlanets(x, w, px, uv, pixel, body, u.camera.xy); }
+    if (scene == 4) { return ptBody(x, w, px, uv, pixel, body, size, careful, u.camera.xy, earth, moon); }
     if (scene == 7) { return ptSkin(x, px); }
+    if (scene == 19) { return ptSky(uv, w, u.camera.xy, pixel, earth, moon); }
     if (scene < 20) {
-        vec4 person = scene == 6 && subject == 0 ? ptPerson(x, px) : vec4(1.0, 1.0, 1.0, 0.0);
-        if (person.w > 0.5) { return person.xyz; }
-        return person.xyz * ptLit(scene, x, w, px, uv, pixel, body, subject, size);
+        vec4 person = scene == 6 && subject == 0 ? ptReader(x, w, px, reader) : vec4(0.0);
+        if (person.w >= 1.0) { return person.xyz; }
+        vec3 surface = ptLit(scene, x, w, px, uv, pixel, body, subject, size);
+        if (scene == 6 && subject == 0) {
+            vec2 lawn = x + vec2(0.25, 0.76);
+            float canopy = ptFbm(1.6 * lawn, 6, 1.6 * px);
+            float shade = smoothstep(0.48, 1.18, length(lawn * vec2(1.0, 0.6))) * smoothstep(-0.46, 0.22, canopy);
+            surface *= mix(vec3(0.84, 0.87, 0.67), vec3(0.20, 0.29, 0.32), shade);
+        }
+        return mix(surface, person.xyz, person.w);
     }
     if (scene < 25) { return ptRound(scene, x, w, px, turn, subject, body, careful); }
     if (scene == 25) { return ptAtom(x, w, px, uv, pixel, subject, body); }
@@ -2340,7 +2086,7 @@ vec4 powersOfTenFragment(vec4 inPosition, WorldUniforms u) {
             vec4 which = second ? u.v[0].zwzw : u.v[0];
             vec2 aside = k < 2 ? vec2(0.0) : (k < 4 ? vec2(0.31, 0.17) : vec2(-0.17, -0.31));
             sum += weight * ptScene(int(which.x + 0.5), which.y, place + pixel * aside, pixel,
-                                    second ? u.v[3].x : u.v[2].z, second ? u.v[3].y : u.v[2].w, u);
+                                    second ? u.v[3].x : u.v[2].z, second ? u.v[3].y : u.v[2].w, u, uPicture0, uPicture1, uPicture2);
         }
         if (k == 1) {
             color = sum;
@@ -2348,6 +2094,18 @@ vec4 powersOfTenFragment(vec4 inPosition, WorldUniforms u) {
             if (u.camera.w < 1.5 || max(change.x, max(change.y, change.z)) < 0.07) { break; }
         }
         if (k == 5) { color = sum / 3.0; }
+    }
+    if (u.v[0].x == 19.0) {
+        vec3 ray = ptSkyRay(place, u.camera.xy);
+        if (ray.z > 0.0 && u.v[0].y < 2800.0) {
+            color = ptCloudLayer(color, place, ray, u.v[0].y, pixel, u.camera.w > 1.5);
+        }
+    } else if (u.v[1].z == 0.0 && u.camera.z > 1200.0 && u.camera.z < 16000.0) {
+        // Look back down through the cloud just crossed, then let the
+        // broad weather systems on the globe take over at larger scales.
+        vec3 ray = normalize(vec3(place, -1.0));
+        vec3 mist = ptCloudLayer(color, place, ray, u.camera.z, pixel, u.camera.w > 1.5);
+        color = mix(mist, color, smoothstep(4200.0, 16000.0, u.camera.z));
     }
     if (u.v[1].w > 0.0) {
         // The next step in, marked as in the film.

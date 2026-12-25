@@ -301,3 +301,38 @@ in `Worlds/Shaders`. The shaders for lines and meshes (`WorldLines.metal`,
 ## Licence
 
 MIT; see [LICENSE](LICENSE).
+
+## Powers of ten
+
+The source is in `src/worlds/powers-of-ten.js` and the maps in `src/worlds/textures/`.
+
+Use **Camera → Go to** for the reader, clouds, Earth and Moon, the inner planets,
+the full Solar System, a particular planet or the Milky Way. Drag to turn a globe
+or tilt the orbital and galactic views. Select **Drag → Pan** to move the view
+sideways. Tap a planet to visit it. At a wide scale, tap the inner group first.
+
+**↑** approaches and **↓** backs away. **E** looks up over the meadow and **Q**
+looks down from the same altitude. The last two buttons on the movement pad
+do the same thing. In the upward view the readout gives altitude, from 0.5 m to
+180 km. The cloud volume spans 1.2 to 2.8 km and can be crossed in either
+direction. The arrow keys slow down through this layer. Automatic journeys
+keep the selected pace. With the scale explorer open, the arrow keys move its
+probe instead.
+
+The normal camera distance is half the shorter span in metres. Looking up
+uses reciprocal altitude, so all zoom inputs still approach in the same
+direction. The orbits use illustrative phases and circular paths. Distant bodies
+are enlarged for visibility. Local landscapes and cloud patterns are simulated.
+The reader, leaf, rock, core, Mars and Moon have microscopic scenes. The six
+other planets stop at a close surface view.
+
+The three local JPEGs are loaded as mipmapped colour textures in shader order.
+They work without fetching imagery from another site.
+
+- `ten-reader.jpg` is an original AI-generated illustration. The origin is on
+  the reader’s right hand, at pixel (699, 224) on a 1024 × 1536 image.
+- `ten-earth.jpg` uses NASA’s [Blue Marble land, ocean and ice mosaic](https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57730/land_ocean_ice_2048.jpg),
+  credited to NASA Goddard and the [Blue Marble team](https://science.nasa.gov/resource/blue-marble/).
+- `ten-moon.jpg` uses a [frame](https://svs.gsfc.nasa.gov/vis/a010000/a010800/a010843/evol_moon_2048x1024.00252_print.jpg)
+  from [Science On a Sphere — Evolution of the Moon](https://svs.gsfc.nasa.gov/10843/),
+  by Chris Smith, NASA Goddard Scientific Visualization Studio and the Lunar Reconnaissance Orbiter team.

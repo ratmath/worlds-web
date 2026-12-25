@@ -39,6 +39,10 @@ function at(base, values, camera = {}) {
 }
 
 const SIZE = 64;
+// Keep one extra cell around the visible board for the explorer and the
+// neighbour colours. Four 17-bit words fit a row exactly in four floats.
+const ROWS = SIZE + 2;
+const BITS = 17;
 /** Cells kept beyond each edge of the picture, so gliders leave it freely. */
 const MARGIN = 48;
 const FIELD = SIZE + 2 * MARGIN;
@@ -103,15 +107,15 @@ function game(state) {
   }
   const { born, stays } = RULES[rule];
   const next = [0, 1].map(alive => Uint8Array.from({ length: 9 }, (_, n) => ((alive ? stays : born).includes(n) ? 1 : 0)));
-  const table = new Float32Array(4 * SIZE * GENERATIONS);
+  const table = new Float32Array(4 * ROWS * GENERATIONS);
   const counts = [];
   for (let g = 0; g < GENERATIONS; g += 1) {
     let living = 0;
-    for (let z = 0; z < SIZE; z += 1) {
-      for (let x = 0; x < SIZE; x += 1) {
+    for (let z = -1; z <= SIZE; z += 1) {
+      for (let x = -1; x <= SIZE; x += 1) {
         if (now[(MARGIN + z) * FIELD + MARGIN + x]) {
-          living += 1;
-          table[4 * (g * SIZE + z) + (x >> 4)] += 2 ** (x & 15);
+          if (x >= 0 && z >= 0 && x < SIZE && z < SIZE) { living += 1; }
+          table[4 * (g * ROWS + z + 1) + Math.floor((x + 1) / BITS)] += 2 ** ((x + 1) % BITS);
         }
       }
     }
@@ -131,9 +135,10 @@ function game(state) {
   return history;
 }
 
-function alive(state, x, z, g) {
-  if (x < 0 || z < 0 || g < 0 || x >= SIZE || z >= SIZE || g >= GENERATIONS) { return false; }
-  return Math.floor(game(state).table[4 * (g * SIZE + z) + (x >> 4)] / 2 ** (x & 15)) % 2 === 1;
+function alive(state, x, z, g, border = 0) {
+  if (x < -border || z < -border || g < 0 || x >= SIZE + border || z >= SIZE + border || g >= GENERATIONS) { return false; }
+  const word = game(state).table[4 * (g * ROWS + z + 1) + Math.floor((x + 1) / BITS)];
+  return (word >> ((x + 1) % BITS) & 1) === 1;
 }
 
 const topFloor = state => Math.min(Math.max(Math.floor(state.values[SHOWN] + 0.001), 1), GENERATIONS) - 1;
@@ -156,14 +161,14 @@ function explorerReport(probe, state, row) {
     const near = [];
     for (let j = -1; j <= 1; j += 1) {
       for (let i = -1; i <= 1; i += 1) {
-        if ((i || j) && alive(state, x + i, z + j, generation)) { near.push([i, j]); }
+        if ((i || j) && alive(state, x + i, z + j, generation, 1)) { near.push([i, j]); }
       }
     }
     const lives = (here ? rule.stays : rule.born).includes(near.length);
     if (step === 0) {
       for (const [i, j] of near) { markers.push({ position: at(x + i, z + j, g), size, color: [1.0, 0.72, 0.15] }); }
     }
-    const line = [-1, 0, 1].map(j => [-1, 0, 1].map(i => (alive(state, x + i, z + j, generation) ? '●' : '·')).join(' '));
+    const line = [-1, 0, 1].map(j => [-1, 0, 1].map(i => (alive(state, x + i, z + j, generation, 1) ? '●' : '·')).join(' '));
     rows.push({
       id: step,
       cells: [String(generation), here ? 'alive' : 'dead', String(near.length), lives ? 'alive' : 'dead'],

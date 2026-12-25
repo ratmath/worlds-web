@@ -515,6 +515,34 @@ export function start(world) {
     programs[name] = { program, uniforms };
   }
 
+  // Units 0–2 belong to the render targets and numeric table. A transparent
+  // pixel leaves the procedural material visible until the JPEG arrives.
+  function loadPictures() {
+    (world.textures ?? []).forEach((url, index) => {
+      const texture = gl.createTexture();
+      const unit = gl.TEXTURE3 + index;
+      gl.useProgram(programs.scene.program);
+      gl.uniform1i(gl.getUniformLocation(programs.scene.program, 'uPicture' + index), 3 + index);
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      gl.activeTexture(gl.TEXTURE0);
+      const image = new Image();
+      image.onload = () => {
+        if (!gl.isTexture(texture)) { return; } // The context was replaced.
+        gl.activeTexture(unit);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.activeTexture(gl.TEXTURE0);
+        dirty = true;
+      };
+      image.src = url.href;
+    });
+  }
+
   const qualitySettings = new RenderQuality();
   const graphics = manageGraphics(canvas, () => {
     if (!gl) { throw new Error('WebGL 2 is unavailable.'); }
@@ -523,6 +551,7 @@ export function start(world) {
     meshBuffers = null;
     compile('scene', FULLSCREEN, world.fragment,
       ['U.resolutionAndCone', 'U.camera', 'U.focus', 'U.budget', 'U.v[0]', 'markers[0]', 'uData']);
+    loadPictures();
     compile('present', FULLSCREEN, PRESENT, ['uScene', 'uPrevious', 'uSizeAndMix', 'uShrink']);
     previous = null;
     blend = null;
@@ -898,7 +927,7 @@ export function start(world) {
     if (!Number.isFinite(origin) || !Number.isFinite(magnification) || magnification <= 0.001) { return; }
     const proposed = origin / clamp(magnification, 0.05, 20);
     if (!Number.isFinite(proposed)) { return; }
-    state.cameraDistance = clamp(proposed, ...distanceRange);
+    state.cameraDistance = clamp(proposed, ...(world.zoomRange?.(state) ?? distanceRange));
     changed();
   }
 
@@ -1250,6 +1279,9 @@ export function start(world) {
       case 'toggle':
         return `<label class="row check" data-control="${id}"><span class="title">${title}</span>
           <input type="checkbox"></label>`;
+      case 'destinations':
+        return `<label class="row" data-control="${id}"><span class="title">${title}</span>
+          <select><option value="">Choose…</option>${control.options.map((o, i) => `<option value="${i}">${escapeHTML(o)}</option>`).join('')}</select></label>`;
       case 'movePad':
         return `<div data-control="${id}"><div class="pad">${PAD.map(([symbol, label], i) =>
           `<button data-move="${i}" aria-label="${label}">${symbol}</button>`).join('')}</div>
@@ -1300,7 +1332,7 @@ export function start(world) {
       const input = event.target;
       if (input.id === 'zoom') {
         setInteraction('parameters', true);
-        state.cameraDistance = clamp(world.defaults.cameraDistance / Math.exp(Number(input.value)), ...distanceRange);
+        state.cameraDistance = clamp(world.defaults.cameraDistance / Math.exp(Number(input.value)), ...(world.zoomRange?.(state) ?? distanceRange));
       } else if (input.id === 'palette') {
         state.palette = Number(input.value);
       } else {
@@ -1311,8 +1343,15 @@ export function start(world) {
         if (control.kind === 'slider') {
           setInteraction('parameters', true);
           state.values[control.index] = Number(input.value);
+        } else if (control.kind === 'destinations' && input.value !== '') {
+          setInteraction('parameters', true);
+          control.choose(state, Number(input.value));
+          setInteraction('parameters', false);
+          input.value = '';
+          canvas.focus({ preventScroll: true });
         } else if (control.kind === 'picker') {
           state.values[control.index] = Number(input.value);
+          if (world.zoomRange) { state.cameraDistance = clamp(state.cameraDistance, ...world.zoomRange(state)); }
         } else if (control.kind === 'toggle') {
           state.values[control.index] = input.checked ? 1 : 0;
         }
@@ -1370,6 +1409,11 @@ export function start(world) {
       } else if (control.kind === 'readout') {
         row.querySelector('.value').textContent = control.value(state);
       }
+    }
+    if (world.zoomRange) {
+      const [lo, hi] = world.zoomRange(state);
+      $('zoom').min = Math.log(world.defaults.cameraDistance / hi);
+      $('zoom').max = Math.log(world.defaults.cameraDistance / lo);
     }
     if (document.activeElement !== $('zoom')) { $('zoom').value = Math.log(magnification()); }
     $('zoomValue').textContent = Format.zoom(magnification());

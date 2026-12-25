@@ -225,8 +225,9 @@ vec2 wViewCoordinates(vec4 position, vec4 resolutionAndCone, inout vec2 screen) 
 // of a tower, and every live cell a block. A ray walks from block to block
 // through the grid, so nothing is drawn that is not there.
 //
-// data: the live cells, packed: row z of generation g is data[64 g + z], and
-// its four numbers hold sixteen cells each, x = 0 in the lowest bit.
+// data: the live cells, packed: row z of generation g is data[66 g + z + 1].
+// Four 17-bit words cover x = -1...64, including the one-cell border.
+// Only the neighbour count sees that border. Geometry stays inside 64 × 64.
 //
 // v[0]: generations shown, floor height, size of a block in its cell, newest floor glows
 // v[1]: generations worked out, slice from (generation), what colours show, unused
@@ -234,21 +235,25 @@ vec2 wViewCoordinates(vec4 position, vec4 resolutionAndCone, inout vec2 screen) 
 
 #define LT_SIZE 64.0
 
-float ltAlive(vec3 c, float shown, float from) {
-    if (c.x < 0.0 || c.z < 0.0 || c.y < from || c.x >= LT_SIZE || c.z >= LT_SIZE || c.y >= shown) { return 0.0; }
-    int row = int(c.y) * 64 + int(c.z);
+float ltCell(vec3 c) {
+    int row = int(c.y) * 66 + int(c.z) + 1;
     vec4 bits = wData(row);
-    float word = floor(c.x / 16.0);
+    float word = floor((c.x + 1.0) / 17.0);
     float value = word < 0.5 ? bits.x : (word < 1.5 ? bits.y : (word < 2.5 ? bits.z : bits.w));
-    float bit = c.x - 16.0 * word;
-    return fmod(floor(value / exp2(bit) + 0.0001), 2.0);
+    float bit = c.x + 1.0 - 17.0 * word;
+    return fmod(floor(value / exp2(bit)), 2.0);
 }
 
-float ltNeighbours(vec3 c, float shown) {
+float ltAlive(vec3 c, float shown, float from) {
+    if (c.x < 0.0 || c.z < 0.0 || c.y < from || c.x >= LT_SIZE || c.z >= LT_SIZE || c.y >= shown) { return 0.0; }
+    return ltCell(c);
+}
+
+float ltNeighbours(vec3 c) {
     float count = 0.0;
     for (int i = 0; i < 9; ++i) {
         if (i == 4) { continue; }
-        count += ltAlive(c + vec3(float(i % 3) - 1.0, 0.0, float(i / 3) - 1.0), shown, 0.0);
+        count += ltCell(c + vec3(float(i % 3) - 1.0, 0.0, float(i / 3) - 1.0));
     }
     return count;
 }
@@ -274,7 +279,7 @@ vec4 lifeTowerFragment(vec4 inPosition, WorldUniforms u) {
     vec3 scale = vec3(16.0, 16.0 / height, 16.0);
     vec3 origin = vec3(ro.x * scale.x + 32.0, ro.y * scale.y, ro.z * scale.z + 32.0);
     vec3 way = rd * scale;
-    float whole = rising > 0.01 ? shown + 1.0 : shown;
+    float whole = min(u.v[1].x, rising > 0.01 ? shown + 1.0 : shown);
 
     vec3 color = wBackground(rd) + vec3(0.006, 0.008, 0.016);
     float reached = 1e20;
@@ -290,10 +295,10 @@ vec4 lifeTowerFragment(vec4 inPosition, WorldUniforms u) {
         float line = smoothstep(0.5 - 0.05 - px, 0.5 - 0.02, max(cell.x, cell.y)) * (1.0 - smoothstep(0.15, 0.6, px));
         bool board = max(abs(c.x), abs(c.y)) < 32.0;
         float shade = 1.0;
-        if (careful && board) {
+        if (careful && board && from < whole) {
             // Softly darker under blocks standing close by.
             vec3 at = vec3(floor(c.x + 32.0), from, floor(c.y + 32.0));
-            shade = 1.0 - 0.10 * min(ltNeighbours(at, whole), 5.0);
+            shade = 1.0 - 0.10 * min(ltNeighbours(at), 5.0);
         }
         vec3 ground = board ? vec3(0.040, 0.050, 0.078) : vec3(0.022, 0.026, 0.040);
         ground = ground * shade + (board ? 0.045 : 0.012) * line * vec3(0.7, 0.9, 1.3);
@@ -351,7 +356,7 @@ vec4 lifeTowerFragment(vec4 inPosition, WorldUniforms u) {
             reached = at;
             vec3 q = origin + way * at;
             float age = c.y / max(u.v[1].x, 1.0);
-            float neighbours = ltNeighbours(c, whole);
+            float neighbours = ltNeighbours(c);
             vec3 paint;
             if (u.v[1].z < 0.5) {
                 // By time: each floor its own colour, turning slowly.

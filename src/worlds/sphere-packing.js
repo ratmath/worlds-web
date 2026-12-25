@@ -206,7 +206,12 @@ function bowlReport(probe, state) {
 }
 
 /** How many spheres lie at each distance from one of them, in diameters. */
-function shells(kind) {
+// Lifting stretches one lattice axis. Shrink changes the diameter used
+// for the distance table and the volume occupied by each sphere.
+const filled = state => PACKED[kindOf(state)] * (1 - state.values[SHRINK]) ** 3 / (1 + 3 * state.values[APART]);
+
+function shells(state) {
+  const kind = kindOf(state), diameter = 1 - state.values[SHRINK];
   const counts = new Map();
   for (let k = -4; k <= 4; k += 1) {
     for (let j = -6; j <= 6; j += 1) {
@@ -215,8 +220,9 @@ function shells(kind) {
         if (kind === 2) { v = [i, k, j]; }
         if (kind === 3) { const a = 2 / Math.sqrt(3), h = mod(k, 2) / 2; v = [a * (i + h), a * k / 2, a * (j + h)]; }
         if (kind > 3) { v = [i + j / 2, k * Math.sqrt(2 / 3), j * Math.sqrt(3) / 2 + mod(k, kind === 4 ? 3 : 2) / Math.sqrt(3)]; }
-        const d = Math.round(Math.hypot(...v) * 1e4) / 1e4;
-        if (d > 0 && d < 2.3) { counts.set(d, (counts.get(d) ?? 0) + 1); }
+        v[1] *= 1 + 3 * state.values[APART];
+        const d = Math.round(Math.hypot(...v) / diameter * 1e8) / 1e8;
+        if (d > 0) { counts.set(d, (counts.get(d) ?? 0) + 1); }
       }
     }
   }
@@ -229,20 +235,22 @@ function regularReport(probe, state) {
   const kind = kindOf(state);
   const chosen = chosenSphere(probe, state);
   let total = 0;
-  const rows = shells(kind).map(([d, n], i) => {
+  const neighbours = shells(state);
+  const contacts = neighbours[0][0] === 1 ? neighbours[0][1] : 0;
+  const rows = neighbours.map(([d, n], i) => {
     total += n;
     return {
       id: i, cells: [d.toFixed(4), String(n), String(total)],
       workedTitle: `At ${d.toFixed(4)} diameters, worked`,
       worked: [['distance between centres', `${d.toFixed(4)} diameters`], ['squared', (d * d).toFixed(3)], ['gap between the skins', `${(d - 1).toFixed(4)} diameters`], ['how many', String(n)]],
-      note: i === 0 ? 'These are the ones that touch it. Twelve is the most there can ever be.' : 'These do not touch it. The list tells one packing from another: the cannonballs and the hexagonal packing agree at first and then differ.',
+      note: d === 1 ? 'These are the ones that touch it. Twelve is the most there can ever be.' : 'These do not touch it. The list tells one packing from another: the cannonballs and the hexagonal packing agree at first and then differ.',
     };
   });
   return {
-    headline: `It touches ${rows[0].cells[1]} others`,
+    headline: `In the full lattice it touches ${contacts} others`,
     details: [
       `One sphere of the ${NAMES[kind]}, with its centre at ${Format.vector(chosen.c, 3)}. Far from the edges, every sphere has the same number of neighbours.`,
-      `If the packing goes on for ever, the spheres fill ${(100 * PACKED[kind]).toFixed(2)}% of space.`,
+      `If the packing goes on for ever, the spheres fill ${(100 * filled(state)).toFixed(2)}% of space.`,
     ],
     tableTitle: 'Neighbours by distance', columns: ['diameters away', 'how many', 'in all'], rows, markers: [],
   };
@@ -433,7 +441,7 @@ export const world = {
         state => !isBowl(state)),
       slider('Lift the layers apart', APART, [0, 0.5], value => value.toFixed(2),
         state => !isBowl(state)),
-      readout('Space filled', state => (isBowl(state) ? 'all, in the end' : `${(100 * PACKED[kindOf(state)] * (1 - state.values[SHRINK]) ** 3).toFixed(2)}%`)),
+      readout('Space filled', state => (isBowl(state) ? 'all, in the end' : `${(100 * filled(state)).toFixed(2)}%`)),
     ]),
     group('Look inside', `
       Cut takes away everything in front of a flat plane, and shows the

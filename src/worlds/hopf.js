@@ -48,8 +48,13 @@ function onCircle(latitude, longitude, t) {
   const half = (90 - latitude) * Math.PI / 360;
   const b = longitude * Math.PI / 180;
   const s = [Math.cos(half) * Math.cos(t), Math.cos(half) * Math.sin(t), Math.sin(half) * Math.cos(t + b), Math.sin(half) * Math.sin(t + b)];
-  const k = 1 / Math.max(1 - s[3], 1e-9);
-  return { s, p: [s[0] * k, s[2] * k, s[1] * k] };
+  // The pole has no finite image. Rationalize 1 − w near it to avoid
+  // catastrophic cancellation on neighbouring circles.
+  const xyz = [s[0], s[2], s[1]];
+  const r2 = xyz.reduce((sum, x) => sum + x * x, 0);
+  if (s[3] > 0 && r2 < 1e-29) { return { s, p: null }; }
+  const k = s[3] > 0 ? (1 + s[3]) / r2 : 1 / (1 - s[3]);
+  return { s, p: xyz.map(x => x * k) };
 }
 
 const f3 = x => x.toFixed(3);
@@ -63,7 +68,7 @@ function explorerReport(latitude, longitude) {
     const back = [2 * (s[0] * s[2] + s[1] * s[3]), s[0] ** 2 + s[1] ** 2 - s[2] ** 2 - s[3] ** 2, 2 * (s[0] * s[3] - s[1] * s[2])];
     rows.push({
       id: i,
-      cells: [`${45 * i}°`, `(${s.map(x => x.toFixed(2)).join(', ')})`, Format.vector(p, 2)],
+      cells: [`${45 * i}°`, `(${s.map(x => x.toFixed(2)).join(', ')})`, p ? Format.vector(p, 2) : '∞'],
       workedTitle: `At ${45 * i}° round the circle, worked`,
       worked: [
         ['z₁', `${f3(s[0])} ${s[1] < 0 ? '−' : '+'} ${f3(Math.abs(s[1]))}i`],
@@ -71,15 +76,15 @@ function explorerReport(latitude, longitude) {
         ['|z₁|² + |z₂|²', f3(s.reduce((sum, x) => sum + x * x, 0))],
         ['|z₁|² − |z₂|², the height', f3(back[1])],
         ['2 z̄₁ z₂, the place across', `${f3(back[0])} ${back[2] < 0 ? '−' : '+'} ${f3(Math.abs(back[2]))}i`],
-        ['in our space, ÷ (1 − last)', Format.vector(p, 3)],
+        ['in our space, ÷ (1 − last)', p ? Format.vector(p, 3) : '∞ (projection pole)'],
       ],
       note: 'The height and the place across are the same all the way round: every point of the circle is sent to the one point you chose.',
     });
   }
   // With no turn, the projection makes a circle of radius 1 ⁄ cos h of it.
   const half = (90 - latitude) * Math.PI / 360;
-  const ring = 1 / Math.max(Math.cos(half), 1e-9);
-  const line = latitude < -89.5;
+  const ring = 1 / Math.cos(half);
+  const line = latitude === -90;
   return {
     headline: line ? 'This circle passes through infinity, and looks like a straight line'
       : `A circle of radius ${ring.toFixed(3)}`,
